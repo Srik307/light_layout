@@ -1,0 +1,1427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Park Town — Agent Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --ink: #172033;
+      --muted: #687086;
+      --line: #dfe4ec;
+      --panel: #ffffff;
+      --available: #2f9e62;
+      --hold: #e8a23a;
+      --sold: #d84c4c;
+      --booked: #7a68bd;
+      --amenity: #7b8798;
+      --brand: #1777e5;
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; font-family: Inter, "Segoe UI", sans-serif; color: var(--ink); }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    #map { position: fixed; inset: 0; background: #dfe4df; }
+
+    .topbar {
+      position: fixed; z-index: 1000; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px;
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; pointer-events: none;
+    }
+    .topbar > * { pointer-events: auto; }
+    .brand-row { display: flex; gap: 7px; }
+    .brand-chip, .icon-btn, .search-box, .segment {
+      background: rgba(255,255,255,.96); border: 1px solid rgba(25,36,54,.10); box-shadow: 0 5px 18px rgba(27,39,62,.14);
+    }
+    .brand-chip, .icon-btn { height: 44px; border-radius: 8px; }
+    .brand-chip { min-width: 116px; display: flex; align-items: center; gap: 8px; padding: 0 10px; }
+    .brand-mark { width: 28px; height: 28px; border: 2px solid #263449; border-radius: 6px; display: grid; place-items: center; font-weight: 800; font-size: 12px; }
+    .brand-copy { line-height: 1.05; }
+    .brand-copy strong { display: block; font-size: 13px; }
+    .brand-copy small { color: var(--muted); font-size: 10px; }
+    .icon-btn { width: 44px; border: 0; display: grid; place-items: center; background: rgba(255,255,255,.96); color: var(--ink); }
+    .icon-btn svg { width: 19px; height: 19px; }
+    .search-box { height: 44px; border-radius: 8px; display: flex; align-items: center; padding: 0 10px; }
+    .search-box svg { width: 18px; height: 18px; color: var(--muted); flex: 0 0 auto; }
+    .search-box input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; padding: 0 8px; font-size: 14px; }
+    .search-results { position: absolute; top: 49px; left: 0; right: 0; max-height: 220px; overflow: auto; background: #fff; border-radius: 8px; box-shadow: 0 12px 30px rgba(27,39,62,.18); display: none; }
+    .search-result { width: 100%; border: 0; border-bottom: 1px solid #eef1f5; background: #fff; text-align: left; padding: 10px 12px; }
+    .search-result strong { display: block; font-size: 13px; }
+    .search-result span { color: var(--muted); font-size: 11px; }
+
+    .map-tools { position: fixed; z-index: 800; right: 12px; bottom: 352px; display: flex; flex-direction: column; gap: 8px; }
+    .map-tools .icon-btn { width: 42px; height: 42px; }
+    .context-actions { display: none; }
+    .context-actions.visible { display: flex; flex-direction: column-reverse; }
+    .context-actions .icon-btn { color: #fff; background: #263449; }
+    .context-actions .navigate { background: var(--brand); }
+
+    .nav-banner {
+      position: fixed; z-index: 900; left: 50%; bottom: 346px; transform: translateX(-50%);
+      min-width: 220px; max-width: calc(100% - 24px); background: #172033; color: #fff; border-radius: 8px;
+      padding: 9px 12px; box-shadow: 0 8px 22px rgba(20,30,48,.25); display: none; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .nav-banner.visible { display: flex; }
+    .nav-banner strong { font-size: 13px; }
+    .nav-banner span { color: #cbd4e3; font-size: 11px; }
+    .nav-turn-row { display: flex; align-items: center; gap: 10px; width: 100%; }
+    .nav-turn-icon { width: 42px; height: 42px; border-radius: 7px; background: #fff; color: #172033; display: grid; place-items: center; flex: 0 0 42px; }
+    .nav-turn-icon svg { width: 25px; height: 25px; }
+    .nav-turn-copy { min-width: 0; }
+    .nav-turn-copy strong { display: block; font-size: 15px; }
+    .nav-turn-copy span { display: block; margin-top: 3px; }
+    .nav-then { position: fixed; z-index: 901; top: 76px; left: 50%; transform: translateX(-50%); min-width: 180px; text-align: center; background: rgba(23,32,51,.92); color: #fff; border-radius: 16px; padding: 7px 10px; font-size: 11px; display: none; }
+    .nav-then.visible { display: block; }
+    .nav-summary { position: fixed; z-index: 900; left: 12px; right: 12px; bottom: 12px; height: 76px; background: rgba(255,255,255,.97); border: 1px solid rgba(25,36,54,.10); border-radius: 8px; box-shadow: 0 8px 24px rgba(27,39,62,.18); display: none; align-items: center; justify-content: space-between; padding: 10px 12px; }
+    .nav-summary.visible { display: flex; }
+    .nav-summary-main strong { display: block; font-size: 18px; }
+    .nav-summary-main span { color: var(--muted); font-size: 11px; }
+    .nav-summary-actions { display: flex; gap: 7px; }
+    .nav-summary-actions button { height: 40px; border-radius: 7px; border: 1px solid #dce2ea; background: #fff; color: var(--ink); padding: 0 10px; font-weight: 800; }
+    .nav-summary-actions .exit-nav { border: 0; background: #172033; color: #fff; }
+    .nav-active .topbar, .nav-active .map-tools, .nav-active .bottom-sheet, .nav-active .filter-pills { display: none; }
+    .nav-active .nav-banner { left: 12px; right: 12px; top: max(12px, env(safe-area-inset-top)); bottom: auto; transform: none; max-width: none; }
+
+    .site-dialog { width: min(390px, calc(100vw - 28px)); border: 0; border-radius: 10px; padding: 0; box-shadow: 0 18px 50px rgba(20,30,48,.28); }
+    .site-dialog::backdrop { background: rgba(20,30,48,.42); }
+    .site-dialog-content { padding: 18px; }
+    .site-dialog h2 { margin: 0 0 8px; font-size: 16px; }
+    .site-dialog p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    .site-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .site-dialog-actions button { height: 40px; border: 1px solid #dce2ea; border-radius: 7px; background: #fff; color: var(--ink); padding: 0 12px; font-weight: 800; }
+
+    .bottom-sheet {
+      position: fixed; z-index: 850; left: 0; right: 0; bottom: 0; height: 330px;
+      background: var(--panel); border-top: 1px solid rgba(25,36,54,.10); border-radius: 10px 10px 0 0;
+      box-shadow: 0 -10px 30px rgba(35,47,68,.12); display: flex; flex-direction: column;
+    }
+    .sheet-grip { width: 38px; height: 4px; border-radius: 3px; background: #cbd1dc; margin: 7px auto 3px; }
+    .sheet-header { height: 54px; flex: 0 0 54px; display: flex; align-items: center; justify-content: space-between; padding: 4px 12px 7px 16px; border-bottom: 1px solid #edf0f4; }
+    .sheet-title { display: flex; align-items: center; gap: 7px; }
+    .sheet-title h2 { margin: 0; font-size: 15px; }
+    .count-badge { min-width: 26px; height: 22px; border-radius: 11px; background: #edf3fa; color: #4c5a70; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+    .sort-btn { height: 34px; border: 1px solid #dde3ec; background: #fff; border-radius: 7px; color: #3e4a60; display: flex; align-items: center; gap: 6px; padding: 0 9px; font-size: 12px; }
+    .sort-btn.active { background: #edf5ff; border-color: #a9cbea; color: #1766b5; }
+    .sort-btn svg { width: 15px; height: 15px; }
+
+    .plot-list { flex: 1; overflow-y: auto; padding: 8px 10px 18px; display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 8px; align-content: start; }
+    .plot-card { min-height: 118px; border: 1px solid #e4e8ef; border-radius: 8px; background: #fff; padding: 10px 11px; text-align: left; transition: border-color .15s, background .15s, box-shadow .15s; }
+    .plot-card:hover { border-color: #b9c5d7; }
+    .plot-card.selected { border: 2px solid var(--brand); background: #f4f8fd; box-shadow: 0 4px 12px rgba(23,119,229,.10); padding: 9px 10px; }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .plot-number { font-size: 16px; font-weight: 800; }
+    .status-badge { border-radius: 10px; padding: 4px 7px; font-size: 10px; font-weight: 800; white-space: nowrap; }
+    .status-available { color: #17683c; background: #daf1e4; }
+    .status-hold { color: #80520b; background: #fff0d1; }
+    .status-sold { color: #8f2929; background: #fde3e3; }
+    .status-booked { color: #51408c; background: #ebe7f8; }
+    .status-amenity { color: #4e5968; background: #e7eaef; }
+    .card-meta { margin-top: 9px; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .meta-cell { min-width: 0; }
+    .meta-cell span { display: block; color: #8991a0; font-size: 9px; text-transform: uppercase; letter-spacing: .04em; }
+    .meta-cell strong { display: block; margin-top: 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .plot-label { width: auto !important; background: transparent; border: 0; box-shadow: none; color: #172033; font-weight: 800; text-align: center; text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff; pointer-events: none; line-height: 1.2; }
+    .gps-marker-image { width: 44px; height: 44px; display: block; object-fit: contain; transform-origin: 22px 22px; }
+
+    .profile-popover { position: fixed; z-index: 1100; right: 12px; top: 64px; width: 250px; background: #fff; border: 1px solid #e1e5ec; border-radius: 9px; box-shadow: 0 14px 34px rgba(27,39,62,.18); padding: 12px; display: none; }
+    .profile-popover.visible { display: block; }
+    .profile-popover h3 { margin: 0 0 8px; font-size: 14px; }
+    .profile-menu { display:grid;gap:6px;margin:10px 0; }
+    .profile-menu button { height:38px;border:1px solid #e3e7ed;border-radius:7px;background:#fff;color:var(--ink);display:flex;align-items:center;gap:8px;padding:0 9px;text-align:left; }
+    .profile-menu button svg { width:16px;height:16px; }
+    .sync-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; color: var(--muted); font-size: 11px; }
+    .sync-row button { border: 0; background: #edf5ff; color: #1766b5; border-radius: 6px; height: 30px; padding: 0 8px; }
+
+    .filter-pills { position: fixed; z-index: 950; top: 108px; left: 12px; right: 12px; display: none; gap: 6px; overflow-x: auto; pointer-events: none; }
+    .filter-pills.visible { display: flex; }
+    .filter-pill { flex: 0 0 auto; height: 30px; border: 1px solid #ced8e5; border-radius: 15px; background: rgba(255,255,255,.96); box-shadow: 0 4px 12px rgba(27,39,62,.12); display: flex; align-items: center; gap: 6px; padding: 0 9px; font-size: 11px; font-weight: 700; pointer-events: auto; }
+    .filter-pill button { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #edf1f6; color: #4d5a70; display: grid; place-items: center; padding: 0; line-height: 1; }
+
+    .filter-backdrop { position: fixed; z-index: 1190; inset: 0; background: rgba(21,30,46,.32); opacity: 0; pointer-events: none; transition: opacity .2s; }
+    .filter-backdrop.visible { opacity: 1; pointer-events: auto; }
+    .filter-sidebar { position: fixed; z-index: 1200; top: 0; right: 0; bottom: 0; width: min(390px, calc(100vw - 28px)); background: #fff; box-shadow: -14px 0 36px rgba(28,38,55,.18); transform: translateX(100%); transition: transform .24s ease; display: flex; flex-direction: column; }
+    .filter-sidebar.visible { transform: translateX(0); }
+    .filter-header { height: 68px; flex: 0 0 68px; border-bottom: 1px solid #edf0f4; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+    .filter-header h2 { margin: 0; font-size: 17px; }
+    .filter-header button, .filter-footer button { border: 0; background: transparent; color: #566176; }
+    .filter-header button { width: 36px; height: 36px; display: grid; place-items: center; }
+    .filter-header button svg { width: 20px; height: 20px; }
+    .filter-content { flex: 1; overflow-y: auto; padding: 16px; }
+    .filter-section { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid #edf0f4; }
+    .filter-section:last-child { border-bottom: 0; }
+    .filter-section h3 { margin: 0 0 10px; font-size: 13px; }
+    .range-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .range-field { display: flex; flex-direction: column; gap: 5px; color: #7a8394; font-size: 10px; text-transform: uppercase; }
+    .range-field input { height: 40px; border: 1px solid #dbe1ea; border-radius: 7px; padding: 0 10px; font-size: 13px; color: var(--ink); }
+    .range-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .range-sliders input { width: 100%; accent-color: var(--brand); }
+    .filter-options { display: flex; flex-wrap: wrap; gap: 7px; }
+    .filter-option { min-height: 34px; border: 1px solid #dce2ea; border-radius: 7px; background: #fff; color: #536076; padding: 7px 9px; font-size: 12px; font-weight: 700; }
+    .filter-option.selected { border-color: #1777e5; background: #edf5ff; color: #1766b5; }
+    .status-option.available.selected { border-color: #2f9e62; background: #daf1e4; color: #17683c; }
+    .status-option.booked.selected { border-color: #7a68bd; background: #ebe7f8; color: #51408c; }
+    .status-option.registered.selected { border-color: #d84c4c; background: #fde3e3; color: #8f2929; }
+    .filter-footer { height: 72px; flex: 0 0 72px; border-top: 1px solid #edf0f4; display: grid; grid-template-columns: 1fr 2fr; gap: 8px; align-items: center; padding: 12px 16px; }
+    .filter-footer .reset-btn { height: 44px; border: 1px solid #dce2ea; border-radius: 8px; }
+    .filter-footer .apply-btn { height: 44px; border: 0; border-radius: 8px; background: #1777e5; color: #fff; font-weight: 800; }
+
+    .toast { position: fixed; z-index: 1500; left: 50%; top: 68px; transform: translate(-50%, -12px); background: #172033; color: #fff; border-radius: 7px; padding: 9px 12px; font-size: 12px; opacity: 0; pointer-events: none; transition: .2s; }
+    .toast.visible { opacity: 1; transform: translate(-50%, 0); }
+
+    @media (max-width: 760px) {
+      .topbar { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px 44px; }
+      .filter-pills { top: 108px; }
+      .brand-row { grid-column: 1; }
+      .top-actions { grid-column: 2; grid-row: 1; display: flex; gap: 7px; }
+      .search-box { grid-column: 1 / -1; grid-row: 2; position: relative; }
+      .brand-chip { min-width: 102px; }
+      .brand-copy small { display: none; }
+      .plot-list { grid-template-columns: 1fr; }
+      .bottom-sheet { height: 300px; }
+      .map-tools { bottom: 322px; }
+      .nav-banner { bottom: 316px; }
+      .sheet-header { height: 50px; flex-basis: 50px; }
+      .plot-card { min-height: 104px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="map" aria-label="Park Town plotted layout map"></div>
+
+  <header class="topbar">
+    <div class="brand-row">
+      <button class="brand-chip" type="button" aria-label="Park Town layout">
+        <span class="brand-mark">PT</span>
+        <span class="brand-copy"><strong>Park Town</strong><small>Layout map</small></span>
+      </button>
+      <button id="filterBtn" class="icon-btn" type="button" title="Filters" aria-label="Filters"><i data-lucide="sliders-horizontal"></i></button>
+    </div>
+    <div class="search-box">
+      <i data-lucide="search"></i>
+      <input id="searchInput" type="search" placeholder="Search plot number" autocomplete="off" aria-label="Search plot number" />
+      <div id="searchResults" class="search-results"></div>
+    </div>
+    <div class="top-actions">
+      <button id="shareViewBtn" class="icon-btn" type="button" title="Share view" aria-label="Share view"><i data-lucide="share-2"></i></button>
+      <button id="profileBtn" class="icon-btn" type="button" title="Agent profile" aria-label="Agent profile"><i data-lucide="circle-user-round"></i></button>
+    </div>
+  </header>
+
+  <div id="profilePopover" class="profile-popover">
+    <h3>Agent workspace</h3>
+    <div class="profile-menu">
+      <button id="sheetsMenuBtn" type="button"><i data-lucide="table-2"></i><span>Sheets</span></button>
+      <button type="button" disabled><i data-lucide="users"></i><span>Clients</span></button>
+      <button type="button" disabled><i data-lucide="user-round-cog"></i><span>Accounts</span></button>
+    </div>
+    <div class="sync-row"><span id="syncStatus">Inventory ready</span><button id="syncBtn" type="button">Refresh</button></div>
+  </div>
+
+  <div id="filterPills" class="filter-pills" aria-label="Active filters"></div>
+
+  <div id="filterBackdrop" class="filter-backdrop"></div>
+  <aside id="filterSidebar" class="filter-sidebar" aria-label="Plot filters">
+    <header class="filter-header"><h2>Filter plots</h2><button id="closeFilterBtn" type="button" aria-label="Close filters"><i data-lucide="x"></i></button></header>
+    <div class="filter-content">
+      <section class="filter-section">
+        <h3>Sq.ft Range</h3>
+        <div class="range-row">
+          <label class="range-field">Minimum<input id="minSqft" type="number" min="0" step="100" value="0" /></label>
+          <label class="range-field">Maximum<input id="maxSqft" type="number" min="0" step="100" value="10000" /></label>
+        </div>
+        <div class="range-sliders">
+          <input id="minSqftRange" type="range" min="0" max="10000" step="100" value="0" aria-label="Minimum sq.ft" />
+          <input id="maxSqftRange" type="range" min="0" max="10000" step="100" value="10000" aria-label="Maximum sq.ft" />
+        </div>
+      </section>
+      <section class="filter-section">
+        <h3>Status</h3>
+        <div id="statusOptions" class="filter-options">
+          <button class="filter-option status-option available" type="button" data-filter="status" data-value="Available">Available</button>
+          <button class="filter-option status-option booked" type="button" data-filter="status" data-value="Booked">Booked</button>
+          <button class="filter-option status-option registered" type="button" data-filter="status" data-value="Registered">Registered</button>
+        </div>
+      </section>
+      <section class="filter-section">
+        <h3>Facing</h3>
+        <div id="facingOptions" class="filter-options">
+          <button class="filter-option" type="button" data-filter="facing" data-value="N">N</button>
+          <button class="filter-option" type="button" data-filter="facing" data-value="NE">NE</button>
+          <button class="filter-option" type="button" data-filter="facing" data-value="E">E</button>
+          <button class="filter-option" type="button" data-filter="facing" data-value="SE">SE</button>
+          <button class="filter-option" type="button" data-filter="facing" data-value="S">S</button>
+          <button class="filter-option" type="button" data-filter="facing" data-value="SW">SW</button>
+          <button class="filter-option" type="button" data-filter="facing" data-value="W">W</button>
+          <button class="filter-option" type="button" data-filter="facing" data-value="NW">NW</button>
+        </div>
+      </section>
+      <section class="filter-section">
+        <h3>Plot Type</h3>
+        <div id="typeOptions" class="filter-options">
+          <button class="filter-option" type="button" data-filter="type" data-value="Plantation">Plantation</button>
+          <button class="filter-option" type="button" data-filter="type" data-value="Non-Plantation">Non-Plantation</button>
+        </div>
+      </section>
+    </div>
+    <footer class="filter-footer"><button id="resetFilterBtn" class="reset-btn" type="button">Reset</button><button id="applyFilterBtn" class="apply-btn" type="button">Apply filters</button></footer>
+  </aside>
+
+  <div id="navBanner" class="nav-banner" aria-live="polite">
+    <div class="nav-turn-row">
+      <div id="navTurnIcon" class="nav-turn-icon"><i data-lucide="navigation"></i></div>
+      <div class="nav-turn-copy"><strong id="navDistance">—</strong><span id="navDirection">Select Navigate to plot</span></div>
+    </div>
+  </div>
+  <div id="navThen" class="nav-then">Then <span id="navThenText">—</span></div>
+  <aside id="navSummary" class="nav-summary" aria-label="Navigation summary">
+    <div class="nav-summary-main"><strong id="navRemaining">—</strong><span id="navArrival">On route</span></div>
+    <div class="nav-summary-actions"><button id="recenterBtn" type="button"><i data-lucide="crosshair"></i> Re-center</button><button id="exitNavBtn" class="exit-nav" type="button">Exit navigation</button></div>
+  </aside>
+  <dialog id="siteDialog" class="site-dialog">
+    <div class="site-dialog-content"><h2>Outside the layout</h2><p>Locate me can be used only inside the site location</p><div class="site-dialog-actions"><button id="closeSiteDialog" type="button">OK</button></div></div>
+  </dialog>
+
+  <aside class="map-tools" aria-label="Map actions">
+    <div id="contextActions" class="context-actions">
+      <button id="navigateBtn" class="icon-btn navigate" type="button" title="Navigate to selected plot" aria-label="Navigate to selected plot"><i data-lucide="navigation"></i></button>
+      <button id="sharePlotBtn" class="icon-btn" type="button" title="Share selected plot" aria-label="Share selected plot"><i data-lucide="send"></i></button>
+    </div>
+    <button id="locateBtn" class="icon-btn" type="button" title="Locate me" aria-label="Locate me"><i data-lucide="crosshair"></i></button>
+  </aside>
+
+  <section class="bottom-sheet" aria-label="Active plots">
+    <div class="sheet-grip"></div>
+    <header class="sheet-header">
+      <div class="sheet-title"><h2>Active Plots</h2><span id="plotCount" class="count-badge">0</span></div>
+      <button id="sortBtn" class="sort-btn" type="button"><i data-lucide="arrow-down-wide-narrow"></i><span>Sort: Distance</span></button>
+    </header>
+    <div id="plotList" class="plot-list"></div>
+  </section>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const normalizeKey = (value) => String(value ?? "").trim().toUpperCase();
+    const formatNumber = (value) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+
+    const statusConfig = {
+      "AVAILABLE": { label: "Available", color: "#79cf9d", fill: "#2f9e62", className: "status-available" },
+      "BLOCKED/HOLD": { label: "Hold", color: "#efc16e", fill: "#e8a23a", className: "status-hold" },
+      "HOLD": { label: "Hold", color: "#efc16e", fill: "#e8a23a", className: "status-hold" },
+      "SOLD": { label: "Sold", color: "#ed9a9a", fill: "#d84c4c", className: "status-sold" },
+      "BOOKED": { label: "Booked", color: "#b8aae6", fill: "#7a68bd", className: "status-booked" },
+      "REGISTERED": { label: "Registered", color: "#ed9a9a", fill: "#d84c4c", className: "status-sold" },
+      "AMENITY": { label: "Amenity", color: "#b9c1cb", fill: "#7b8798", className: "status-amenity" },
+      "AMENITY/RESERVED": { label: "Amenity", color: "#b9c1cb", fill: "#7b8798", className: "status-amenity" }
+    };
+
+    const state = {
+      plotsGeoJson: null,
+      roadSurfaceGeoJson: null,
+      navigationRoadsGeoJson: null,
+      inventory: new Map(),
+      plotRecords: [],
+      selectedKey: null,
+      selectedLayer: null,
+      gpsPosition: null,
+      gpsMarker: null,
+      gpsMarkerIcon: null,
+      gpsWatchId: null,
+      gpsHeading: null,
+      headingSource: null,
+      lastGpsSample: null,
+      debugProxyEnabled: new URLSearchParams(location.search).get("debugProxy") === "1",
+      debugProxySeed: new URLSearchParams(location.search).get("proxySeed") || String(Date.now()),
+      debugProxyOriginReal: null,
+      debugProxyOriginRoad: null,
+      navigationLayer: null,
+      navActive: false,
+      navTarget: null,
+      navRoute: null,
+      navRouteAnchor: null,
+      roadGraph: null,
+      layoutBoundsCache: null,
+      followingGps: false,
+      sortByDistance: false,
+      plantationKeys: new Set([
+        "518","519","520","521","522","523","524","525","526","527","528","529","530","531","532","533","534","535",
+        "552","553","554","555","556","557","558","579","580","581","582","583","584","585","586","587","588","589","590","591","592",
+        "605","606","607","608","609","610","611","612","613","614","615","616","617","618","619","620","621","622","623","624","625","626","627","628","629","630","631","632","633","634","635",
+        "709","710","711","712","713","714","715","716","717","718","719","720","721","722","723","724","725","726","727","728","729","730","731","732","733","734","735","736","737","738","739","740","SHOP 2",
+        "741","742","743","744","745","746","747","748","749","750","751","752","753","754","755","756","757","758","759","760","761","762","763","764","765","766","767","768","769","770","771","772","773","774","775","776","777","778","779","780","781","782","783","784","785","786","787","788","789","790","791","792","793","794","795","796","797","798","799","800","801","802","803","804","805","806","807","808","809","810","811","812","813","814","815","816","817","818","819","820","821","822","823","824","825","826","827","828","829","830","831","832"
+      ]),
+      draftFilters: { minSqft: 0, maxSqft: 10000, statuses: [], facings: [], type: "" },
+      filters: { minSqft: 0, maxSqft: 10000, statuses: [], facings: [], type: "" }
+    };
+
+    const map = L.map("map", { zoomControl: false, preferCanvas: true, zoomSnap: 0.5, zoomDelta: 0.5, maxZoom: 21, minZoom: 12, fadeAnimation: false, markerZoomAnimation: false, zoomAnimation: true, inertia: true }).setView([13.254, 79.968], 17);
+    L.control.zoom({ position: "topright" }).addTo(map);
+
+    const satellite = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 23, opacity: 0.30, attribution: "Esri" }
+    ).addTo(map);
+
+    let roadsLayer = null;
+    let plotsLayer = null;
+    const labelsGroup = L.layerGroup().addTo(map);
+
+    function getStatus(record) {
+      const sheetStatus = normalizeKey(record.sheetStatus);
+      if (sheetStatus === "REGISTERED" || sheetStatus === "SOLD") return "REGISTERED";
+      if (sheetStatus && statusConfig[sheetStatus]) return sheetStatus;
+      const amenities = ["HEALTH", "COMMERCIAL", "PRIMARY SCHOOL", "PRIMARY 2", "COMMERCIAL 2", "SHOP"];
+      const key = normalizeKey(record.plotNo);
+      if (amenities.some((item) => key.includes(item))) return "AMENITY";
+      return "AVAILABLE";
+    }
+
+    function getStatusInfo(record) {
+      return statusConfig[getStatus(record)] || statusConfig.AVAILABLE;
+    }
+
+    function normalizeFacing(value) {
+      const facing = normalizeKey(value);
+      const map = { "NORTH": "N", "NORTH EAST": "NE", "NORTHEAST": "NE", "NE": "NE", "EAST": "E", "SOUTH EAST": "SE", "SOUTHEAST": "SE", "SE": "SE", "SOUTH": "S", "SOUTH WEST": "SW", "SOUTHWEST": "SW", "SW": "SW", "WEST": "W", "NORTH WEST": "NW", "NORTHWEST": "NW", "NW": "NW", "N": "N", "E": "E", "S": "S", "W": "W", "CORNER": "" };
+      return map[facing] || "";
+    }
+
+    function isPlantation(record) {
+      return state.plantationKeys.has(normalizeKey(record.plotNo));
+    }
+
+    function recordMatchesFilters(record) {
+      const filters = state.filters;
+      const sqft = Number(record.sqft || 0);
+      if (sqft < filters.minSqft || sqft > filters.maxSqft) return false;
+
+      if (filters.statuses.length) {
+        const status = getStatus(record);
+        const statusLabel = status === "AVAILABLE" ? "Available" : status === "BOOKED" ? "Booked" : status === "REGISTERED" ? "Registered" : "";
+        if (!filters.statuses.includes(statusLabel)) return false;
+      }
+
+      if (filters.facings.length) {
+        if (!filters.facings.includes(normalizeFacing(record.facing))) return false;
+      }
+
+      if (filters.type) {
+        const wantsPlantation = filters.type === "Plantation";
+        if (wantsPlantation !== isPlantation(record)) return false;
+      }
+      return true;
+    }
+
+    function stylePlot(feature) {
+      const props = feature.properties || {};
+      const record = state.plotRecords.find((item) => item.key === normalizeKey(props.plot_no));
+      if (!record) return { color: "#435169", weight: 1.1, fillColor: "#98a3b2", fillOpacity: 0.45 };
+
+      const matches = recordMatchesFilters(record);
+      if (!matches) return { color: "#9aa3af", weight: 0.8, fillColor: "#cfd4da", fillOpacity: 0.22 };
+
+      const statusKey = getStatus(record);
+      const statusInfo = statusConfig[statusKey] || statusConfig.AVAILABLE;
+      let fillColor = statusInfo.fill;
+      if (!state.filters.statuses.length && isPlantation(record)) fillColor = "#34a853";
+      return { color: "#435169", weight: 1.1, fillColor, fillOpacity: 0.58 };
+    }
+
+    function haversineMeters(lat1, lng1, lat2, lng2) {
+      const toRad = (value) => value * Math.PI / 180;
+      const earthRadius = 6371000;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function compassDirection(fromLat, fromLng, toLat, toLng) {
+      const bearing = (Math.atan2(
+        Math.sin((toLng - fromLng) * Math.PI / 180) * Math.cos(toLat * Math.PI / 180),
+        Math.cos(fromLat * Math.PI / 180) * Math.sin(toLat * Math.PI / 180) -
+        Math.sin(fromLat * Math.PI / 180) * Math.cos(toLat * Math.PI / 180) * Math.cos((toLng - fromLng) * Math.PI / 180)
+      ) * 180 / Math.PI + 360) % 360;
+      return ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"][Math.round(bearing / 45) % 8];
+    }
+
+    function formatDistance(meters) {
+      if (!Number.isFinite(meters)) return "—";
+      if (meters < 1000) return `${Math.round(meters)} m · ${Math.round(meters * 3.28084)} ft`;
+      return `${(meters / 1000).toFixed(2)} km · ${Math.round(meters * 3.28084).toLocaleString()} ft`;
+    }
+
+    function buildPlotRecords(geoJson) {
+      state.plotRecords = geoJson.features.map((feature) => {
+        const props = feature.properties || {};
+        const key = normalizeKey(props.plot_no);
+        const live = state.inventory.get(key) || {};
+        return {
+          key,
+          plotNo: props.plot_no,
+          n: props.n,
+          s: props.s,
+          e: props.e,
+          w: props.w,
+          sqft: props.sqft,
+          cx: Number(props.cx),
+          cy: Number(props.cy),
+          feature,
+          sheetStatus: live.status || "",
+          facing: live.facing || props.facing || "",
+          roadWidth: live.road_width || props.road_width || "",
+          pricePerSqft: live.price_per_sqft || "",
+          totalPrice: live.total_price || "",
+          remarks: live.remarks || ""
+        };
+      }).filter((record) => record.key);
+    }
+
+    function rebuildLabels() {
+      labelsGroup.clearLayers();
+      if (map.getZoom() < 17) return;
+
+      const zoom = map.getZoom();
+      const fontSize = zoom >= 19 ? 10 : zoom === 18 ? 8 : 6;
+      const labelHeight = zoom >= 19 ? 16 : zoom === 18 ? 13 : 10;
+      const labelWidth = Math.max(48, zoom >= 19 ? 72 : zoom === 18 ? 60 : 44);
+      const showFacingTags = state.filters.facings.length > 2;
+      state.plotRecords.forEach((record) => {
+        if (!record.cx || !record.cy || !recordMatchesFilters(record)) return;
+        const facing = normalizeFacing(record.facing);
+        L.marker([record.cy, record.cx], {
+          interactive: false,
+          icon: L.divIcon({
+            className: "plot-label",
+            html: `<span style="font-size:${fontSize}px">${escapeHtml(showFacingTags && facing ? `${record.plotNo} · ${facing}` : record.plotNo)}</span>`,
+            iconSize: [labelWidth, labelHeight],
+            iconAnchor: [labelWidth / 2, labelHeight / 2]
+          })
+        }).addTo(labelsGroup);
+      });
+    }
+
+    function renderMap() {
+      if (roadsLayer) map.removeLayer(roadsLayer);
+      if (plotsLayer) map.removeLayer(plotsLayer);
+
+      roadsLayer = L.geoJSON(state.roadSurfaceGeoJson, {
+        renderer: L.canvas({ padding: 0.5 }),
+        interactive: false,
+        style: { color: "#697180", weight: 1, fillColor: "#d0d4d8", fillOpacity: 0.95 }
+      }).addTo(map);
+
+      plotsLayer = L.geoJSON(state.plotsGeoJson, {
+        renderer: L.canvas({ padding: 0.5 }),
+        style: stylePlot,
+        onEachFeature: (feature, layer) => {
+          layer.on("click", () => selectPlot(normalizeKey(feature.properties?.plot_no)));
+        }
+      }).addTo(map);
+
+      rebuildLabels();
+    }
+
+    function updateMapStyles() {
+      if (plotsLayer) {
+        plotsLayer.eachLayer((layer) => {
+          if (layer.feature) layer.setStyle(stylePlot(layer.feature));
+        });
+      }
+      rebuildLabels();
+    }
+
+    function distanceForRecord(record) {
+      if (!state.gpsPosition || !record.cy || !record.cx) return null;
+      return haversineMeters(state.gpsPosition.latitude, state.gpsPosition.longitude, record.cy, record.cx);
+    }
+
+    function renderPlotList() {
+      const list = document.getElementById("plotList");
+      let records = [...state.plotRecords].filter(recordMatchesFilters);
+
+      if (state.sortByDistance && state.gpsPosition) {
+        records.sort((a, b) => (distanceForRecord(a) ?? Infinity) - (distanceForRecord(b) ?? Infinity));
+      } else {
+        records.sort((a, b) => String(a.plotNo).localeCompare(String(b.plotNo), undefined, { numeric: true }));
+      }
+
+      document.getElementById("plotCount").textContent = String(records.length);
+      list.innerHTML = records.map((record) => {
+        const status = getStatusInfo(record);
+        const distance = distanceForRecord(record);
+        return `<button class="plot-card ${record.key === state.selectedKey ? "selected" : ""}" data-key="${encodeURIComponent(record.key)}" type="button">
+          <div class="card-top"><span class="plot-number">Plot ${escapeHtml(record.plotNo)}</span><span class="status-badge ${status.className}">${status.label}</span></div>
+          <div class="card-meta">
+            <div class="meta-cell"><span>Area</span><strong>${formatNumber(record.sqft)} sq.ft</strong></div>
+            <div class="meta-cell"><span>Facing</span><strong>${escapeHtml(record.facing || "—")}</strong></div>
+            <div class="meta-cell"><span>Road</span><strong>${escapeHtml(record.roadWidth || "—")}</strong></div>
+            <div class="meta-cell"><span>Distance</span><strong>${distance == null ? "GPS off" : formatDistance(distance).split(" · ")[0]}</strong></div>
+          </div>
+        </button>`;
+      }).join("");
+
+      list.querySelectorAll(".plot-card").forEach((card) => {
+        card.addEventListener("click", () => selectPlot(decodeURIComponent(card.dataset.key), true));
+      });
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[char]);
+    }
+
+    function selectPlot(key, fromList = false) {
+      const record = state.plotRecords.find((item) => item.key === key);
+      if (!record) return;
+
+      if (state.selectedLayer && plotsLayer) plotsLayer.resetStyle(state.selectedLayer);
+      state.selectedKey = key;
+
+      plotsLayer?.eachLayer((layer) => {
+        if (normalizeKey(layer.feature?.properties?.plot_no) === key) {
+          state.selectedLayer = layer;
+          layer.setStyle({ color: "#d9a900", weight: 3, fillColor: "#ffe073", fillOpacity: 0.82 });
+          layer.bringToFront();
+        }
+      });
+
+      document.getElementById("contextActions").classList.add("visible");
+      renderPlotList();
+
+      if (record.cx && record.cy) {
+        map.flyTo([record.cy, record.cx], Math.max(map.getZoom(), 20), { duration: 0.7 });
+      }
+
+      if (state.navigationLayer) {
+        map.removeLayer(state.navigationLayer);
+        state.navigationLayer = null;
+      }
+
+      if (!fromList) {
+        const card = document.querySelector(`.plot-card[data-key="${encodeURIComponent(key)}"]`);
+        card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+
+      const params = new URLSearchParams(location.search);
+      params.set("plot", record.plotNo);
+      history.replaceState(null, "", `?${params.toString()}`);
+    }
+
+    function showSearchSuggestions(query) {
+      const results = document.getElementById("searchResults");
+      const q = normalizeKey(query);
+      if (!q) { results.style.display = "none"; results.innerHTML = ""; return; }
+      const matches = state.plotRecords.filter((record) => normalizeKey(record.plotNo).includes(q)).slice(0, 8);
+      results.innerHTML = matches.map((record) => `<button class="search-result" type="button" data-key="${encodeURIComponent(record.key)}"><strong>Plot ${escapeHtml(record.plotNo)}</strong><span>${formatNumber(record.sqft)} sq.ft · ${escapeHtml(getStatusInfo(record).label)}</span></button>`).join("");
+      results.style.display = matches.length ? "block" : "none";
+      results.querySelectorAll(".search-result").forEach((button) => {
+        button.addEventListener("click", () => {
+          selectPlot(decodeURIComponent(button.dataset.key));
+          document.getElementById("searchInput").value = "";
+          results.style.display = "none";
+        });
+      });
+    }
+
+    function buildRoadGraph() {
+      if (!state.navigationRoadsGeoJson) return;
+      const nodes = [];
+      const nodeIndex = new Map();
+      const addNode = (lat, lng) => {
+        const key = `${lat.toFixed(7)},${lng.toFixed(7)}`;
+        if (nodeIndex.has(key)) return nodeIndex.get(key);
+        const index = nodes.length;
+        nodeIndex.set(key, index);
+        nodes.push({ lat, lng, adj: [] });
+        return index;
+      };
+      const addEdge = (a, b) => {
+        if (a === b) return;
+        const distance = haversineMeters(nodes[a].lat, nodes[a].lng, nodes[b].lat, nodes[b].lng);
+        if (distance <= 0.01) return;
+        if (!nodes[a].adj.some((edge) => edge.node === b)) nodes[a].adj.push({ node: b, distance });
+        if (!nodes[b].adj.some((edge) => edge.node === a)) nodes[b].adj.push({ node: a, distance });
+      };
+
+      const roadLines = [];
+      state.navigationRoadsGeoJson.features.forEach((feature) => {
+        const geometry = feature.geometry;
+        if (!geometry) return;
+        if (geometry.type === "LineString") roadLines.push(geometry.coordinates);
+        if (geometry.type === "MultiLineString") geometry.coordinates.forEach((line) => roadLines.push(line));
+      });
+
+      roadLines.forEach((coordinates) => {
+        let previousIndex = null;
+        for (let segmentIndex = 0; segmentIndex < coordinates.length - 1; segmentIndex++) {
+          const start = coordinates[segmentIndex];
+          const end = coordinates[segmentIndex + 1];
+          const segmentMeters = haversineMeters(start[1], start[0], end[1], end[0]);
+          if (segmentMeters <= 0.05) continue;
+          const steps = Math.max(1, Math.ceil(segmentMeters / 5));
+
+          for (let step = 0; step < steps; step++) {
+            const ratio = step / steps;
+            const lng = start[0] + (end[0] - start[0]) * ratio;
+            const lat = start[1] + (end[1] - start[1]) * ratio;
+            const currentIndex = addNode(lat, lng);
+            if (previousIndex != null) addEdge(previousIndex, currentIndex);
+            previousIndex = currentIndex;
+          }
+
+          const endIndex = addNode(end[1], end[0]);
+          if (previousIndex != null) addEdge(previousIndex, endIndex);
+          previousIndex = endIndex;
+        }
+      });
+
+      const bridgeLimit = 8;
+      const grid = new Map();
+      nodes.forEach((node, index) => {
+        const latCell = Math.round(node.lat * 111320 / bridgeLimit);
+        const lngCell = Math.round(node.lng * 111320 * Math.cos(node.lat * Math.PI / 180) / bridgeLimit);
+        const key = `${latCell},${lngCell}`;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(index);
+      });
+
+      nodes.forEach((node, i) => {
+        const latCell = Math.round(node.lat * 111320 / bridgeLimit);
+        const lngCell = Math.round(node.lng * 111320 * Math.cos(node.lat * Math.PI / 180) / bridgeLimit);
+        for (let latOffset = -1; latOffset <= 1; latOffset++) {
+          for (let lngOffset = -1; lngOffset <= 1; lngOffset++) {
+            const candidates = grid.get(`${latCell + latOffset},${lngCell + lngOffset}`) || [];
+            candidates.forEach((j) => {
+              if (j <= i) return;
+              const distance = haversineMeters(node.lat, node.lng, nodes[j].lat, nodes[j].lng);
+              if (distance > 0.01 && distance <= bridgeLimit) addEdge(i, j);
+            });
+          }
+        }
+      });
+
+      state.roadGraph = { nodes, addNode, addEdge };
+    }
+
+    function nearestRoadNode(lat, lng) {
+      if (!state.roadGraph?.nodes.length) return null;
+      let nearest = null;
+      let best = Infinity;
+      state.roadGraph.nodes.forEach((node, index) => {
+        const distance = haversineMeters(lat, lng, node.lat, node.lng);
+        if (distance < best) { best = distance; nearest = index; }
+      });
+      return nearest;
+    }
+
+    function dijkstra(start, end) {
+      const nodes = state.roadGraph.nodes;
+      if (start == null || end == null) return null;
+      const distances = new Array(nodes.length).fill(Infinity);
+      const previous = new Array(nodes.length).fill(-1);
+      const visited = new Uint8Array(nodes.length);
+      const heap = [{ node: start, distance: 0 }];
+      distances[start] = 0;
+      const heapPush = (item) => {
+        heap.push(item);
+        let index = heap.length - 1;
+        while (index > 0) {
+          const parent = (index - 1) >> 1;
+          if (heap[parent].distance <= item.distance) break;
+          heap[index] = heap[parent];
+          index = parent;
+        }
+        heap[index] = item;
+      };
+      const heapPop = () => {
+        const root = heap[0];
+        const tail = heap.pop();
+        if (heap.length) {
+          let index = 0;
+          while (true) {
+            const left = index * 2 + 1;
+            if (left >= heap.length) break;
+            const right = left + 1;
+            const child = right < heap.length && heap[right].distance < heap[left].distance ? right : left;
+            if (heap[child].distance >= tail.distance) break;
+            heap[index] = heap[child];
+            index = child;
+          }
+          heap[index] = tail;
+        }
+        return root;
+      };
+      while (heap.length) {
+        const currentItem = heapPop();
+        const current = currentItem.node;
+        if (visited[current] || currentItem.distance !== distances[current]) continue;
+        if (current === end) break;
+        visited[current] = 1;
+        for (const edge of nodes[current].adj) {
+          if (visited[edge.node]) continue;
+          const candidate = distances[current] + edge.distance;
+          if (candidate < distances[edge.node]) {
+            distances[edge.node] = candidate;
+            previous[edge.node] = current;
+            heapPush({ node: edge.node, distance: candidate });
+          }
+        }
+      }
+      if (!Number.isFinite(distances[end])) return null;
+      const path = [];
+      for (let current = end; current !== -1; current = previous[current]) path.push(current);
+      path.reverse();
+      return path;
+    }
+
+    function routeToPlot(record) {
+      if (!state.roadGraph || !state.gpsPosition) return null;
+      const start = [state.gpsPosition.latitude, state.gpsPosition.longitude];
+      const from = nearestRoadNode(start[0], start[1]);
+      const to = nearestRoadNode(record.cy, record.cx);
+      const nodePath = dijkstra(from, to);
+      if (!nodePath) return null;
+      const route = nodePath.map((index) => [state.roadGraph.nodes[index].lat, state.roadGraph.nodes[index].lng]);
+      return [start, ...route, [record.cy, record.cx]];
+    }
+
+    function layoutBounds() {
+      if (state.layoutBoundsCache) return state.layoutBoundsCache;
+      if (!state.plotsGeoJson && !state.roadSurfaceGeoJson) return null;
+      let bounds = null;
+      [state.plotsGeoJson, state.roadSurfaceGeoJson].filter(Boolean).forEach((geoJson) => {
+        const layerBounds = L.geoJSON(geoJson).getBounds();
+        if (layerBounds.isValid()) bounds = bounds ? bounds.extend(layerBounds) : layerBounds;
+      });
+      state.layoutBoundsCache = bounds;
+      return bounds;
+    }
+
+    function configureMapBounds() {
+      const bounds = layoutBounds();
+      if (!bounds || !bounds.isValid()) return;
+      const center = bounds.getCenter();
+      const latPadding = 2000 / 111320;
+      const lngPadding = 2000 / (111320 * Math.max(0.2, Math.cos(center.lat * Math.PI / 180)));
+      const outerBounds = L.latLngBounds(
+        [bounds.getSouth() - latPadding, bounds.getWest() - lngPadding],
+        [bounds.getNorth() + latPadding, bounds.getEast() + lngPadding]
+      );
+      map.setMaxBounds(outerBounds.pad(0.02));
+      map.setMinZoom(map.getBoundsZoom(outerBounds, false));
+      map.setMaxZoom(21);
+    }
+
+    function distanceFromBounds(lat, lng) {
+      const bounds = layoutBounds();
+      if (!bounds) return Infinity;
+      if (bounds.contains([lat, lng])) return 0;
+      const latitudes = [bounds.getSouth(), lat, bounds.getNorth()].sort((a, b) => a - b);
+      const latitudesToTry = lat < bounds.getSouth() ? [bounds.getSouth()] : lat > bounds.getNorth() ? [bounds.getNorth()] : [lat];
+      const lngitudesToTry = lng < bounds.getWest() ? [bounds.getWest()] : lng > bounds.getEast() ? [bounds.getEast()] : [lng];
+      let nearest = Infinity;
+      latitudesToTry.forEach((boundedLat) => lngitudesToTry.forEach((boundedLng) => {
+        nearest = Math.min(nearest, haversineMeters(lat, lng, boundedLat, boundedLng));
+      }));
+      [[bounds.getSouth(), bounds.getWest()], [bounds.getSouth(), bounds.getEast()], [bounds.getNorth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]].forEach(([cornerLat, cornerLng]) => {
+        nearest = Math.min(nearest, haversineMeters(lat, lng, cornerLat, cornerLng));
+      });
+      return nearest;
+    }
+
+    function smoothHeading(oldHeading, newHeading) {
+      if (oldHeading == null || !Number.isFinite(newHeading)) return newHeading;
+      const difference = ((newHeading - oldHeading + 540) % 360) - 180;
+      return (oldHeading + difference * 0.35 + 360) % 360;
+    }
+
+    function seededRandom(seedText) {
+      let seed = 2166136261;
+      for (let i = 0; i < seedText.length; i++) {
+        seed ^= seedText.charCodeAt(i);
+        seed = Math.imul(seed, 16777619);
+      }
+      return () => {
+        seed += 0x6D2B79F5;
+        let value = seed;
+        value = Math.imul(value ^ (value >>> 15), value | 1);
+        value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function createDebugProxyPosition(rawCoords) {
+      if (!state.debugProxyOriginReal) {
+        state.debugProxyOriginReal = { latitude: rawCoords.latitude, longitude: rawCoords.longitude };
+        const nodes = state.roadGraph?.nodes || [];
+        if (nodes.length) {
+          const random = seededRandom(state.debugProxySeed);
+          const randomNode = nodes[Math.floor(random() * nodes.length)];
+          state.debugProxyOriginRoad = { latitude: randomNode.lat, longitude: randomNode.lng };
+        } else {
+          const bounds = layoutBounds();
+          state.debugProxyOriginRoad = bounds?.isValid()
+            ? { latitude: (bounds.getSouth() + bounds.getNorth()) / 2, longitude: (bounds.getWest() + bounds.getEast()) / 2 }
+            : { latitude: rawCoords.latitude, longitude: rawCoords.longitude };
+        }
+        showToast(`Test proxy active: ${state.debugProxyOriginRoad.latitude.toFixed(6)}, ${state.debugProxyOriginRoad.longitude.toFixed(6)}`);
+      }
+      const proxyPosition = {
+        latitude: state.debugProxyOriginRoad.latitude + (rawCoords.latitude - state.debugProxyOriginReal.latitude),
+        longitude: state.debugProxyOriginRoad.longitude + (rawCoords.longitude - state.debugProxyOriginReal.longitude),
+        accuracy: rawCoords.accuracy,
+        altitude: rawCoords.altitude,
+        altitudeAccuracy: rawCoords.altitudeAccuracy,
+        heading: rawCoords.heading,
+        speed: rawCoords.speed
+      };
+      return proxyPosition;
+    }
+
+    function acceptGpsPosition(position) {
+      const rawCoords = position.coords;
+      const coords = state.debugProxyEnabled ? createDebugProxyPosition(rawCoords) : rawCoords;
+      const accuracy = Number(rawCoords.accuracy || 999);
+      const now = Date.now();
+      if (accuracy > 75) { showToast("Waiting for a more accurate GPS position"); return; }
+      if (state.lastGpsSample) {
+        const elapsedSeconds = Math.max(1, (now - state.lastGpsSample.time) / 1000);
+        const moved = haversineMeters(state.lastGpsSample.latitude, state.lastGpsSample.longitude, coords.latitude, coords.longitude);
+        if (moved > 50 && moved / elapsedSeconds > 8) { showToast("Ignoring an unlikely GPS jump"); return; }
+      }
+      if (!state.debugProxyEnabled && distanceFromBounds(rawCoords.latitude, rawCoords.longitude) > 1000) {
+        state.gpsPosition = null;
+        state.followingGps = false;
+        document.getElementById("siteDialog").showModal();
+        stopGps();
+        return;
+      }
+
+      const previous = state.lastGpsSample;
+      state.lastGpsSample = { latitude: coords.latitude, longitude: coords.longitude, time: now };
+      state.gpsPosition = coords;
+
+      const latLng = [coords.latitude, coords.longitude];
+      let heading = Number.isFinite(coords.heading) && coords.heading >= 0 ? coords.heading : null;
+      if (heading == null && previous) {
+        const moved = haversineMeters(previous.latitude, previous.longitude, coords.latitude, coords.longitude);
+        if (moved >= 2) heading = (Math.atan2(
+          Math.sin((coords.longitude - previous.longitude) * Math.PI / 180) * Math.cos(coords.latitude * Math.PI / 180),
+          Math.cos(previous.latitude * Math.PI / 180) * Math.sin(coords.latitude * Math.PI / 180) -
+          Math.sin(previous.latitude * Math.PI / 180) * Math.cos(coords.latitude * Math.PI / 180) * Math.cos((coords.longitude - previous.longitude) * Math.PI / 180)
+        ) * 180 / Math.PI + 360) % 360;
+      }
+      if (heading != null) {
+        state.gpsHeading = state.debugProxyEnabled ? heading : smoothHeading(state.gpsHeading, heading);
+      }
+
+      if (!state.gpsMarker) {
+        state.gpsMarker = L.marker(latLng, { icon: gpsMarkerIcon(), zIndexOffset: 1000 }).addTo(map);
+      } else {
+        state.gpsMarker.setLatLng(latLng);
+      }
+      applyGpsHeading();
+      if (state.followingGps) map.panTo(latLng, { animate: true });
+      renderPlotList();
+      updateNavigation();
+    }
+
+    function gpsMarkerIcon() {
+      if (!state.gpsMarkerIcon) {
+        state.gpsMarkerIcon = L.divIcon({
+          className: "",
+          html: `<img class="gps-marker-image" src="./nav-arrow.png" alt="" draggable="false" />`,
+          iconSize: [44, 44],
+          iconAnchor: [22, 22]
+        });
+      }
+      return state.gpsMarkerIcon;
+    }
+
+    function applyGpsHeading() {
+      if (!state.gpsMarker) return;
+      const element = state.gpsMarker.getElement()?.querySelector(".gps-marker-image");
+      if (element) element.style.transform = `rotate(${state.gpsHeading == null ? 0 : state.gpsHeading}deg)`;
+    }
+
+
+    function startGps(onReady) {
+      if (!navigator.geolocation) { showToast("GPS is not supported on this device"); return; }
+      state.followingGps = true;
+      map.on("movestart", stopFollowingOnUserMove);
+
+      navigator.geolocation.getCurrentPosition((position) => {
+        acceptGpsPosition(position);
+        if (onReady && state.gpsPosition) onReady();
+      }, handleGpsError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+
+      if (state.gpsWatchId == null) {
+        state.gpsWatchId = navigator.geolocation.watchPosition(acceptGpsPosition, handleGpsError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+      }
+
+      window.addEventListener("deviceorientation", handleDeviceOrientation, true);
+      window.addEventListener("deviceorientationabsolute", handleDeviceOrientation, true);
+      enableGyroscopePermission();
+    }
+
+    async function enableGyroscopePermission() {
+      const OrientationEvent = window.DeviceOrientationEvent;
+      if (!OrientationEvent?.requestPermission) return;
+      try {
+        const permission = await OrientationEvent.requestPermission();
+        if (permission !== "granted") showToast("Gyroscope permission was denied");
+      } catch (error) {
+        showToast("Unable to enable gyroscope heading");
+      }
+    }
+
+    function handleGpsError(error) {
+      showToast(error.code === 1 ? "Location permission was denied. Enable it in browser/device settings." : "Unable to get your location. Check GPS settings.");
+      state.followingGps = false;
+    }
+
+    function handleDeviceOrientation(event) {
+      let heading = null;
+      if (typeof event.webkitCompassHeading === "number") heading = event.webkitCompassHeading;
+      else if (typeof event.alpha === "number") heading = 360 - event.alpha;
+      if (heading == null) return;
+      state.gpsHeading = state.debugProxyEnabled ? heading : smoothHeading(state.gpsHeading, heading);
+      state.headingSource = typeof event.webkitCompassHeading === "number" ? "compass" : event.type === "deviceorientationabsolute" ? "absolute" : "deviceorientation";
+      if (state.gpsMarker) applyGpsHeading();
+    }
+
+    function stopGps() {
+      if (state.gpsWatchId != null) navigator.geolocation.clearWatch(state.gpsWatchId);
+      state.gpsWatchId = null;
+      window.removeEventListener("deviceorientation", handleDeviceOrientation, true);
+      window.removeEventListener("deviceorientationabsolute", handleDeviceOrientation, true);
+    }
+
+    function stopFollowingOnUserMove() {
+      if (state.followingGps) state.followingGps = false;
+    }
+
+    function maneuverFor(from, to) {
+      if (!from || !to) return "Continue";
+      const direction = compassDirection(from[0], from[1], to[0], to[1]);
+      return `Continue ${direction}`;
+    }
+
+    function updateNavigation() {
+      if (!state.navActive || !state.gpsPosition || !state.navTarget) return;
+      const record = state.navTarget;
+      const routeAnchor = state.navRouteAnchor;
+      const shouldRefreshRoute = !state.navRoute || !routeAnchor || haversineMeters(
+        routeAnchor.latitude, routeAnchor.longitude,
+        state.gpsPosition.latitude, state.gpsPosition.longitude
+      ) >= 5;
+      if (shouldRefreshRoute) {
+        state.navRoute = routeToPlot(record);
+        state.navRouteAnchor = { latitude: state.gpsPosition.latitude, longitude: state.gpsPosition.longitude };
+      }
+      if (state.navRoute?.length) {
+        if (state.navigationLayer) state.navigationLayer.setLatLngs(state.navRoute);
+        else state.navigationLayer = L.polyline(state.navRoute, { color: "#1777e5", weight: 7, opacity: 0.95, renderer: L.canvas({ padding: 0.5 }) }).addTo(map);
+      } else if (state.navigationLayer) {
+        state.navigationLayer.setLatLngs([]);
+      }
+
+      const targetDistance = haversineMeters(state.gpsPosition.latitude, state.gpsPosition.longitude, record.cy, record.cx);
+      let remainingMeters = targetDistance;
+      if (state.navRoute?.length > 1) {
+        remainingMeters = 0;
+        for (let i = 0; i < state.navRoute.length - 1; i++) {
+          remainingMeters += haversineMeters(state.navRoute[i][0], state.navRoute[i][1], state.navRoute[i + 1][0], state.navRoute[i + 1][1]);
+        }
+      }
+
+      document.getElementById("navRemaining").textContent = formatDistance(remainingMeters);
+      document.getElementById("navDistance").textContent = formatDistance(targetDistance);
+      const path = state.navRoute;
+      const first = path?.length > 1 ? path[1] : [record.cy, record.cx];
+      const second = path?.length > 2 ? path[2] : null;
+      const user = [state.gpsPosition.latitude, state.gpsPosition.longitude];
+      document.getElementById("navDirection").textContent = `${maneuverFor(user, first)} toward Plot ${record.plotNo}`;
+      const thenText = second ? maneuverFor(first, second) : `Arrive at Plot ${record.plotNo}`;
+      document.getElementById("navThenText").textContent = thenText;
+
+      if (targetDistance <= 10) {
+        document.getElementById("navArrival").textContent = "Arrived at the plot";
+        document.getElementById("navDirection").textContent = `Arrived at Plot ${record.plotNo}`;
+      } else {
+        document.getElementById("navArrival").textContent = `About ${Math.max(1, Math.round(remainingMeters / 80))} min walk`;
+      }
+    }
+
+    function toggleNavigation() {
+      if (!state.selectedKey) { showToast("Select a plot first"); return; }
+      const record = state.plotRecords.find((item) => item.key === state.selectedKey);
+      if (!record) return;
+
+      if (!state.gpsPosition) {
+        startGps(() => startNavigation(record));
+        showToast("Waiting for live GPS location...");
+        return;
+      }
+      startNavigation(record);
+    }
+
+    function startNavigation(record) {
+      state.navActive = true;
+      state.navTarget = record;
+      state.followingGps = true;
+      document.body.classList.add("nav-active");
+      document.getElementById("navBanner").classList.add("visible");
+      document.getElementById("navThen").classList.add("visible");
+      document.getElementById("navSummary").classList.add("visible");
+      if (state.gpsPosition) map.flyTo([state.gpsPosition.latitude, state.gpsPosition.longitude], Math.max(map.getZoom(), 19), { duration: 0.6 });
+      updateNavigation();
+    }
+
+    function exitNavigation() {
+      state.navActive = false;
+      state.navTarget = null;
+      if (state.navigationLayer) map.removeLayer(state.navigationLayer);
+      state.navigationLayer = null;
+      document.body.classList.remove("nav-active");
+      document.getElementById("navBanner").classList.remove("visible");
+      document.getElementById("navThen").classList.remove("visible");
+      document.getElementById("navSummary").classList.remove("visible");
+      stopGps();
+    }
+
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], field = "", inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (char === '"') {
+          if (inQuotes && text[i + 1] === '"') { field += '"'; i++; }
+          else inQuotes = !inQuotes;
+        } else if (char === ',' && !inQuotes) {
+          row.push(field.trim()); field = "";
+        } else if ((char === '\n' || char === '\r') && !inQuotes) {
+          if (char === '\r' && text[i + 1] === '\n') i++;
+          row.push(field.trim());
+          if (row.some((value) => value !== "")) rows.push(row);
+          row = []; field = "";
+        } else field += char;
+      }
+      if (field || row.length) { row.push(field.trim()); rows.push(row); }
+      if (!rows.length) return [];
+      const headers = rows.shift().map(normalizeKey);
+      return rows.map((values) => Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""])));
+    }
+
+    async function syncInventory() {
+      const projectPhase = new URLSearchParams(location.search).get("phase") || "ParkTown_phase_1";
+      document.getElementById("syncStatus").textContent = "Syncing inventory...";
+
+      try {
+        const response = await fetch(`/api/inventory?project_phase=${encodeURIComponent(projectPhase)}&ts=${Date.now()}`, { cache: "no-store" });
+        if (response.ok) {
+          const payload = await response.json();
+          if (Array.isArray(payload.inventory)) {
+            state.inventory = new Map(payload.inventory.map((row) => [normalizeKey(row.plot_no), {
+              status: row.status,
+              facing: row.facing,
+              road_width: row.road_width || "",
+              sqft: row.sqft,
+              remarks: row.remarks || ""
+            }]).filter(([key]) => key));
+            localStorage.setItem(`parkTownInventory:${projectPhase}`, JSON.stringify(payload.inventory));
+            document.getElementById("syncStatus").textContent = `Synced · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+            buildPlotRecords(state.plotsGeoJson);
+            updateMapStyles();
+            renderPlotList();
+            return;
+          }
+        }
+      } catch (error) {
+        const cached = localStorage.getItem(`parkTownInventory:${projectPhase}`);
+        if (cached) {
+          const rows = JSON.parse(cached);
+          state.inventory = new Map(rows.map((row) => [normalizeKey(row.plot_no), row]).filter(([key]) => key));
+          document.getElementById("syncStatus").textContent = "Cached inventory · offline";
+          buildPlotRecords(state.plotsGeoJson);
+          updateMapStyles();
+          renderPlotList();
+          return;
+        }
+      }
+
+      const url = new URLSearchParams(location.search).get("sheet") || window.PARK_TOWN_SHEET_CSV;
+      if (!url) {
+        document.getElementById("syncStatus").textContent = "Demo inventory · connect Sheet";
+        buildPlotRecords(state.plotsGeoJson);
+        updateMapStyles();
+        renderPlotList();
+        return;
+      }
+
+      try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) throw new Error("Sheet request failed");
+        const text = await response.text();
+        const rows = parseCsv(text);
+        state.inventory = new Map(rows.map((row) => [normalizeKey(row.plot_no), {
+          status: row.status,
+          facing: row.facing,
+          road_width: row.road_width,
+          price_per_sqft: row.price_per_sqft,
+          total_price: row.total_price,
+          remarks: row.remarks
+        }]).filter(([key]) => key));
+        localStorage.setItem("parkTownInventory", JSON.stringify(rows));
+        document.getElementById("syncStatus").textContent = `Synced · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+        showToast("Inventory refreshed");
+      } catch (error) {
+        const cached = localStorage.getItem("parkTownInventory");
+        if (cached) {
+          const rows = JSON.parse(cached);
+          state.inventory = new Map(rows.map((row) => [normalizeKey(row.plot_no), row]).filter(([key]) => key));
+          document.getElementById("syncStatus").textContent = "Cached inventory · offline";
+        } else {
+          document.getElementById("syncStatus").textContent = "Offline · demo inventory";
+        }
+      }
+
+      buildPlotRecords(state.plotsGeoJson);
+      updateMapStyles();
+      renderPlotList();
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("visible");
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => toast.classList.remove("visible"), 2200);
+    }
+
+    async function init() {
+      const [surfaceResponse, navigationResponse, plotsResponse] = await Promise.all([
+        fetch("./roads_surface.geojson"),
+        fetch("./roads.geojson"),
+        fetch("./plots.geojson")
+      ]);
+      state.roadSurfaceGeoJson = await surfaceResponse.json();
+      state.navigationRoadsGeoJson = await navigationResponse.json();
+      state.plotsGeoJson = await plotsResponse.json();
+      buildPlotRecords(state.plotsGeoJson);
+      renderMap();
+      renderPlotList();
+
+      const fitBounds = L.featureGroup([roadsLayer, plotsLayer].filter(Boolean)).getBounds();
+      configureMapBounds();
+      if (fitBounds.isValid()) map.fitBounds(fitBounds.pad(0.04));
+
+      buildRoadGraph();
+      await syncInventory();
+
+      const requestedPlot = new URLSearchParams(location.search).get("plot");
+      if (requestedPlot) selectPlot(normalizeKey(requestedPlot));
+
+      const syncInterval = Math.max(30000, Number(window.PARK_TOWN_SYNC_INTERVAL_MS || 300000));
+      window.setInterval(syncInventory, syncInterval);
+    }
+
+    document.getElementById("searchInput").addEventListener("input", (event) => showSearchSuggestions(event.target.value));
+    document.getElementById("searchInput").addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      const exact = state.plotRecords.find((record) => normalizeKey(record.plotNo) === normalizeKey(event.currentTarget.value));
+      if (exact) selectPlot(exact.key);
+      document.getElementById("searchResults").style.display = "none";
+    });
+
+    document.getElementById("sortBtn").addEventListener("click", (event) => {
+      state.sortByDistance = !state.sortByDistance;
+      event.currentTarget.classList.toggle("active", state.sortByDistance);
+      event.currentTarget.querySelector("span").textContent = state.sortByDistance ? "Sort: Distance" : "Sort: Plot No";
+      if (state.sortByDistance && !state.gpsPosition) startGps();
+      renderPlotList();
+    });
+
+    document.getElementById("locateBtn").addEventListener("click", () => {
+      if (!state.gpsPosition) startGps();
+      else {
+        state.followingGps = true;
+        map.panTo([state.gpsPosition.latitude, state.gpsPosition.longitude], { animate: true });
+      }
+    });
+
+    document.getElementById("closeSiteDialog").addEventListener("click", () => document.getElementById("siteDialog").close());
+    document.getElementById("recenterBtn").addEventListener("click", () => {
+      state.followingGps = true;
+      if (state.gpsPosition) map.flyTo([state.gpsPosition.latitude, state.gpsPosition.longitude], Math.max(map.getZoom(), 19), { animate: true });
+    });
+    document.getElementById("exitNavBtn").addEventListener("click", exitNavigation);
+
+    document.getElementById("navigateBtn").addEventListener("click", toggleNavigation);
+
+    document.getElementById("sharePlotBtn").addEventListener("click", async () => {
+      const record = state.plotRecords.find((item) => item.key === state.selectedKey);
+      if (!record) return;
+      const status = getStatusInfo(record);
+      const text = `Park Town — Plot ${record.plotNo}\n${formatNumber(record.sqft)} sq.ft · Facing: ${record.facing || "—"}\nStatus: ${status.label}\n${location.href}`;
+      try {
+        if (navigator.share) await navigator.share({ title: `Park Town Plot ${record.plotNo}`, text, url: location.href });
+        else { await navigator.clipboard.writeText(text); showToast("Plot details copied"); }
+      } catch (error) { if (error.name !== "AbortError") showToast("Unable to share this plot"); }
+    });
+
+    document.getElementById("shareViewBtn").addEventListener("click", async () => {
+      try {
+        if (navigator.share) await navigator.share({ title: "Park Town Layout", url: location.href });
+        else { await navigator.clipboard.writeText(location.href); showToast("View link copied"); }
+      } catch (error) { if (error.name !== "AbortError") showToast("Unable to share this view"); }
+    });
+
+    document.getElementById("profileBtn").addEventListener("click", () => {
+      document.getElementById("profilePopover").classList.toggle("visible");
+    });
+    document.getElementById("syncBtn").addEventListener("click", syncInventory);
+    document.getElementById("sheetsMenuBtn").addEventListener("click", () => {
+      const projectPhase = new URLSearchParams(location.search).get("phase") || "ParkTown_phase_1";
+      location.href = `/team/sheets?phase=${encodeURIComponent(projectPhase)}`;
+    });
+
+    function cloneDraftFilters() {
+      state.draftFilters = {
+        minSqft: state.filters.minSqft,
+        maxSqft: state.filters.maxSqft,
+        statuses: [...state.filters.statuses],
+        facings: [...state.filters.facings],
+        type: state.filters.type
+      };
+      document.getElementById("minSqft").value = String(state.draftFilters.minSqft);
+      document.getElementById("maxSqft").value = String(state.draftFilters.maxSqft);
+      document.getElementById("minSqftRange").value = String(state.draftFilters.minSqft);
+      document.getElementById("maxSqftRange").value = String(state.draftFilters.maxSqft);
+      document.querySelectorAll("[data-filter]").forEach((button) => {
+        const group = button.dataset.filter;
+        const value = button.dataset.value;
+        const selected = group === "status" ? state.draftFilters.statuses.includes(value)
+          : group === "facing" ? state.draftFilters.facings.includes(value)
+          : state.draftFilters.type === value;
+        button.classList.toggle("selected", selected);
+      });
+    }
+
+    function openFilterSidebar() {
+      cloneDraftFilters();
+      document.getElementById("filterBackdrop").classList.add("visible");
+      document.getElementById("filterSidebar").classList.add("visible");
+    }
+
+    function closeFilterSidebar() {
+      document.getElementById("filterBackdrop").classList.remove("visible");
+      document.getElementById("filterSidebar").classList.remove("visible");
+    }
+
+    function toggleDraftOption(button) {
+      const group = button.dataset.filter;
+      const value = button.dataset.value;
+      if (group === "status") {
+        const index = state.draftFilters.statuses.indexOf(value);
+        if (index >= 0) state.draftFilters.statuses.splice(index, 1); else state.draftFilters.statuses.push(value);
+      } else if (group === "facing") {
+        const index = state.draftFilters.facings.indexOf(value);
+        if (index >= 0) state.draftFilters.facings.splice(index, 1); else state.draftFilters.facings.push(value);
+      } else {
+        state.draftFilters.type = state.draftFilters.type === value ? "" : value;
+      }
+      document.querySelectorAll("[data-filter]").forEach((option) => {
+        const optionGroup = option.dataset.filter;
+        const optionValue = option.dataset.value;
+        const selected = optionGroup === "status" ? state.draftFilters.statuses.includes(optionValue)
+          : optionGroup === "facing" ? state.draftFilters.facings.includes(optionValue)
+          : state.draftFilters.type === optionValue;
+        option.classList.toggle("selected", selected);
+      });
+    }
+
+    function renderFilterPills() {
+      const pills = document.getElementById("filterPills");
+      const entries = [];
+      const filters = state.filters;
+      if (filters.minSqft !== 0 || filters.maxSqft !== 10000) entries.push({ group: "sqft", label: `${formatNumber(filters.minSqft)}–${formatNumber(filters.maxSqft)} sq.ft` });
+      filters.statuses.forEach((value) => entries.push({ group: "status", value, label: value }));
+      filters.facings.forEach((value) => entries.push({ group: "facing", value, label: value }));
+      if (filters.type) entries.push({ group: "type", value: filters.type, label: filters.type });
+
+      pills.classList.toggle("visible", entries.length > 0);
+      pills.innerHTML = entries.map((entry, index) => `<div class="filter-pill"><span>${escapeHtml(entry.label)}</span><button type="button" data-index="${index}" aria-label="Remove ${escapeHtml(entry.label)} filter">×</button></div>`).join("");
+      pills.querySelectorAll("button").forEach((button) => {
+        button.addEventListener("click", () => {
+          const entry = entries[Number(button.dataset.index)];
+          if (entry.group === "sqft") { state.filters.minSqft = 0; state.filters.maxSqft = 10000; }
+          if (entry.group === "status") state.filters.statuses = state.filters.statuses.filter((value) => value !== entry.value);
+          if (entry.group === "facing") state.filters.facings = state.filters.facings.filter((value) => value !== entry.value);
+          if (entry.group === "type") state.filters.type = "";
+          state.draftFilters = { ...state.filters, statuses: [...state.filters.statuses], facings: [...state.filters.facings] };
+          applyFilters();
+        });
+      });
+    }
+
+    function applyFilters() {
+      state.filters = {
+        minSqft: Math.max(0, Number(state.draftFilters?.minSqft ?? state.filters.minSqft) || 0),
+        maxSqft: Math.max(0, Number(state.draftFilters?.maxSqft ?? state.filters.maxSqft) || 10000),
+        statuses: [...(state.draftFilters?.statuses ?? state.filters.statuses)],
+        facings: [...(state.draftFilters?.facings ?? state.filters.facings)],
+        type: state.draftFilters?.type ?? state.filters.type
+      };
+      if (state.filters.minSqft > state.filters.maxSqft) [state.filters.minSqft, state.filters.maxSqft] = [state.filters.maxSqft, state.filters.minSqft];
+      state.draftFilters = { ...state.filters, statuses: [...state.filters.statuses], facings: [...state.filters.facings] };
+      updateMapStyles();
+      renderPlotList();
+      rebuildLabels();
+      renderFilterPills();
+      closeFilterSidebar();
+    }
+
+    document.getElementById("filterBtn").addEventListener("click", openFilterSidebar);
+    document.getElementById("closeFilterBtn").addEventListener("click", closeFilterSidebar);
+    document.getElementById("filterBackdrop").addEventListener("click", closeFilterSidebar);
+    document.querySelectorAll("[data-filter]").forEach((button) => button.addEventListener("click", () => toggleDraftOption(button)));
+
+    document.getElementById("minSqft").addEventListener("input", (event) => {
+      state.draftFilters.minSqft = Number(event.target.value) || 0;
+      document.getElementById("minSqftRange").value = String(Math.min(state.draftFilters.minSqft, 10000));
+    });
+    document.getElementById("maxSqft").addEventListener("input", (event) => {
+      state.draftFilters.maxSqft = Number(event.target.value) || 10000;
+      document.getElementById("maxSqftRange").value = String(Math.min(state.draftFilters.maxSqft, 10000));
+    });
+    document.getElementById("minSqftRange").addEventListener("input", (event) => {
+      state.draftFilters.minSqft = Number(event.target.value);
+      document.getElementById("minSqft").value = event.target.value;
+    });
+    document.getElementById("maxSqftRange").addEventListener("input", (event) => {
+      state.draftFilters.maxSqft = Number(event.target.value);
+      document.getElementById("maxSqft").value = event.target.value;
+    });
+
+    document.getElementById("applyFilterBtn").addEventListener("click", applyFilters);
+    document.getElementById("resetFilterBtn").addEventListener("click", () => {
+      state.draftFilters = { minSqft: 0, maxSqft: 10000, statuses: [], facings: [], type: "" };
+      cloneDraftFilters();
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".search-box")) document.getElementById("searchResults").style.display = "none";
+      if (!event.target.closest("#profileBtn") && !event.target.closest("#profilePopover")) document.getElementById("profilePopover").classList.remove("visible");
+    });
+
+    map.on("zoomend", rebuildLabels);
+    map.on("movestart", () => { if (state.followingGps) state.followingGps = false; });
+    lucide.createIcons();
+    init().catch((error) => showToast(`Unable to load layout: ${error.message}`));
+  </script>
+</body>
+</html>

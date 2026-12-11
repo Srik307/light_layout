@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Layout Preview — Plots &amp; Roads</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body, html, #map { width: 100%; height: 100%; background: #14171c; }
+
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; z-index: 1000;
+      background: rgba(20, 23, 28, 0.92); color: #f3f4f6;
+      padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35); display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      max-width: calc(100vw - 24px);
+    }
+    .hud-top input {
+      background: #1f242d; color: #fff; border: 1px solid #374151;
+      border-radius: 6px; padding: 6px 10px; font-size: 14px; width: 160px; outline: none;
+    }
+    .hud-top input:focus { border-color: #38bdf8; }
+    .hud-top button, .hud-top label.btn {
+      background: #2563eb; color: #fff; border: none; border-radius: 6px;
+      padding: 6px 10px; font-size: 13px; cursor: pointer; font-weight: 500;
+    }
+    .hud-top button.secondary, .hud-top label.btn.secondary { background: #374151; }
+    .hud-top input[type="file"] { display: none; }
+    .stats { font-size: 12px; color: #9ca3af; }
+
+    .plot-label {
+      background: transparent; border: none; box-shadow: none;
+      color: #111827; font-weight: 700; font-size: 11px;
+      text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff;
+      pointer-events: none; text-align: center;
+    }
+
+    .info-card {
+      position: fixed; bottom: 16px; left: 12px; z-index: 1000;
+      background: rgba(20, 23, 28, 0.95); color: #f9fafb;
+      padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.14);
+      box-shadow: 0 10px 28px rgba(0,0,0,0.45); min-width: 220px; display: none;
+    }
+    .info-card h3 { font-size: 16px; margin-bottom: 6px; color: #38bdf8; }
+    .info-card p { font-size: 13px; color: #d1d5db; margin: 2px 0; }
+    .info-card .close-btn {
+      position: absolute; top: 8px; right: 10px; background: none; border: none;
+      color: #9ca3af; font-size: 16px; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-top">
+    <input id="searchInput" type="text" placeholder="Plot no (e.g. 1056)" />
+    <button id="findBtn" type="button">Find</button>
+    <button id="fitBtn" class="secondary" type="button">Fit All</button>
+    <button id="toggleLabelsBtn" class="secondary" type="button">Labels: On</button>
+    <label class="btn secondary" for="filePicker">Load JSONs</label>
+    <input id="filePicker" type="file" accept=".json,.geojson,application/json" multiple />
+    <span id="stats" class="stats">Loading...</span>
+  </div>
+
+  <div id="infoCard" class="info-card">
+    <button id="closeCard" class="close-btn" type="button">&times;</button>
+    <h3 id="cardTitle"></h3>
+    <p id="cardDims"></p>
+    <p id="cardArea"></p>
+  </div>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map("map", { maxZoom: 23, zoomSnap: 0.25 }).setView([13.08, 80.27], 17);
+
+    // Optional toggleable satellite basemap
+    const satLayer = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 23, opacity: 0.45, attribution: "Esri" }
+    );
+    L.control.layers(null, { "Satellite Overlay": satLayer }, { position: "topright" }).addTo(map);
+
+    let roadsLayer = null;
+    let plotsLayer = null;
+    let labelsGroup = L.layerGroup().addTo(map);
+    let showLabels = true;
+    let selectedLayer = null;
+
+    const basePlotStyle = {
+      color: "#1e3a5f",
+      weight: 1.2,
+      fillColor: "#60a5fa",
+      fillOpacity: 0.45,
+    };
+    const highlightPlotStyle = {
+      color: "#b91c1c",
+      weight: 2.5,
+      fillColor: "#facc15",
+      fillOpacity: 0.75,
+    };
+    const roadStyle = {
+      color: "#4b5563",
+      weight: 1,
+      fillColor: "#262b34",
+      fillOpacity: 0.9,
+    };
+
+    function showPlotCard(props) {
+      const plotNo = props.plot_no ?? "Unnamed";
+      const fmtDim = (v) => (v !== null && v !== undefined && v !== "" && Number(v) !== 0 ? `${v}'` : "—");
+      document.getElementById("cardTitle").textContent = `Plot ${plotNo}`;
+      document.getElementById("cardDims").textContent =
+        `N: ${fmtDim(props.n)}  |  S: ${fmtDim(props.s)}  |  E: ${fmtDim(props.e)}  |  W: ${fmtDim(props.w)}`;
+      document.getElementById("cardArea").textContent =
+        props.sqft ? `Area: ${Number(props.sqft).toLocaleString()} sq.ft` : "";
+      document.getElementById("infoCard").style.display = "block";
+    }
+
+    function selectPlotFeature(layer) {
+      if (selectedLayer && selectedLayer !== layer && plotsLayer) {
+        plotsLayer.resetStyle(selectedLayer);
+      }
+      selectedLayer = layer;
+      layer.setStyle(highlightPlotStyle);
+      layer.bringToFront();
+      map.fitBounds(layer.getBounds().pad(0.6));
+      showPlotCard(layer.feature.properties || {});
+    }
+
+    function rebuildLabels() {
+      labelsGroup.clearLayers();
+      if (!showLabels || !plotsLayer) return;
+      const zoom = map.getZoom();
+      if (zoom < 17) return;
+      plotsLayer.eachLayer((lyr) => {
+        const p = lyr.feature?.properties || {};
+        if (!p.plot_no) return;
+        const center = (p.cx && p.cy) ? [Number(p.cy), Number(p.cx)] : lyr.getBounds().getCenter();
+        L.marker(center, {
+          interactive: false,
+          icon: L.divIcon({
+            className: "plot-label",
+            html: String(p.plot_no),
+            iconSize: [60, 16],
+            iconAnchor: [30, 8],
+          }),
+        }).addTo(labelsGroup);
+      });
+    }
+
+    function renderData(roadsGeoJson, plotsGeoJson) {
+      if (roadsLayer) map.removeLayer(roadsLayer);
+      if (plotsLayer) map.removeLayer(plotsLayer);
+      selectedLayer = null;
+
+      if (roadsGeoJson) {
+        roadsLayer = L.geoJSON(roadsGeoJson, { style: roadStyle }).addTo(map);
+      }
+
+      if (plotsGeoJson) {
+        plotsLayer = L.geoJSON(plotsGeoJson, {
+          style: basePlotStyle,
+          onEachFeature: (feature, layer) => {
+            layer.on("click", () => selectPlotFeature(layer));
+          },
+        }).addTo(map);
+      }
+
+      const bounds = L.featureGroup([roadsLayer, plotsLayer].filter(Boolean)).getBounds();
+      if (bounds.isValid()) {
+        map.fitBounds(bounds.pad(0.05));
+      }
+
+      const plotCount = plotsGeoJson?.features?.length ?? 0;
+      const roadCount = roadsGeoJson?.features?.length ?? 0;
+      document.getElementById("stats").textContent = `${plotCount} plots · ${roadCount} roads`;
+      rebuildLabels();
+    }
+
+    async function loadFromFolder() {
+      try {
+        const [rRes, pRes] = await Promise.all([
+          fetch("./roads.geojson"),
+          fetch("./plots.geojson"),
+        ]);
+        const roads = rRes.ok ? await rRes.json() : null;
+        const plots = pRes.ok ? await pRes.json() : null;
+        if (roads || plots) {
+          renderData(roads, plots);
+        } else {
+          document.getElementById("stats").textContent = "Click 'Load JSONs' or run a local server";
+        }
+      } catch {
+        document.getElementById("stats").textContent = "Click 'Load JSONs' to pick both files";
+      }
+    }
+
+    document.getElementById("filePicker").addEventListener("change", async (e) => {
+      let roads = null, plots = null;
+      for (const file of e.target.files) {
+        const text = await file.text();
+        const json = JSON.parse(text);
+        const firstProps = json.features?.[0]?.properties || {};
+        if (file.name.toLowerCase().includes("road") || !("plot_no" in firstProps)) {
+          roads = json;
+        } else {
+          plots = json;
+        }
+      }
+      renderData(roads, plots);
+    });
+
+    function runSearch() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      if (!q || !plotsLayer) return;
+      let match = null;
+      plotsLayer.eachLayer((lyr) => {
+        if (!match && String(lyr.feature?.properties?.plot_no || "").trim().toLowerCase() === q) {
+          match = lyr;
+        }
+      });
+      if (match) {
+        selectPlotFeature(match);
+      } else {
+        alert(`Plot "${q}" not found`);
+      }
+    }
+
+    document.getElementById("findBtn").addEventListener("click", runSearch);
+    document.getElementById("searchInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runSearch();
+    });
+    document.getElementById("fitBtn").addEventListener("click", () => {
+      const bounds = L.featureGroup([roadsLayer, plotsLayer].filter(Boolean)).getBounds();
+      if (bounds.isValid()) map.fitBounds(bounds.pad(0.05));
+    });
+    document.getElementById("toggleLabelsBtn").addEventListener("click", (e) => {
+      showLabels = !showLabels;
+      e.target.textContent = `Labels: ${showLabels ? "On" : "Off"}`;
+      rebuildLabels();
+    });
+    document.getElementById("closeCard").addEventListener("click", () => {
+      document.getElementById("infoCard").style.display = "none";
+      if (selectedLayer && plotsLayer) {
+        plotsLayer.resetStyle(selectedLayer);
+        selectedLayer = null;
+      }
+    });
+
+    map.on("zoomend", rebuildLabels);
+    loadFromFolder();
+  </script>
+</body>
+</html>

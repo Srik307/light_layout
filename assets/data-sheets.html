@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Park Town — Data Sheets</title>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root { --ink:#172033; --muted:#738096; --line:#e5e9f0; --brand:#1777e5; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; font-family:Inter,"Segoe UI",sans-serif; color:var(--ink); background:#f4f6f9; }
+    button,input { font:inherit; }
+    .header { height:72px; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; padding:0 24px; position:sticky; top:0; z-index:20; }
+    .header-left { display:flex; align-items:center; gap:12px; }
+    .back { width:40px;height:40px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);display:grid;place-items:center; }
+    .back svg { width:19px;height:19px; }
+    .title-row h1 { margin:0;font-size:18px; }
+    .phase { display:block;margin-top:3px;color:var(--muted);font-size:11px; }
+    .add-btn { height:40px;border:0;border-radius:8px;background:var(--brand);color:#fff;padding:0 14px;display:flex;align-items:center;gap:7px;font-weight:800; }
+    .add-btn svg { width:17px;height:17px; }
+    .content { max-width:980px;margin:0 auto;padding:20px 24px 48px; }
+    .sheet-card { background:#fff;border:1px solid var(--line);border-radius:9px;margin-bottom:12px;overflow:hidden; }
+    .card-header { min-height:64px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #edf0f4;gap:12px; }
+    .sheet-name { display:flex;align-items:center;gap:9px; }
+    .sheet-name h2 { margin:0;font-size:15px; }
+    .badge { border-radius:10px;padding:4px 7px;font-size:10px;font-weight:800;text-transform:capitalize; }
+    .badge.synced { background:#daf1e4;color:#17683c; }
+    .badge.syncing { background:#dceaff;color:#1766b5; }
+    .badge.error { background:#fde3e3;color:#8f2929; }
+    .sheet-meta { color:var(--muted);font-size:11px;margin-top:3px; }
+    .card-actions { display:flex;gap:6px; }
+    .action-btn { height:34px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#566176;padding:0 8px;display:flex;align-items:center;gap:5px;font-size:11px; }
+    .action-btn svg { width:15px;height:15px; }
+    .card-body { display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px; }
+    .field { display:flex;flex-direction:column;gap:5px; }
+    .field span { color:var(--muted);font-size:10px;text-transform:uppercase;font-weight:800; }
+    .field input { height:42px;border:1px solid #dae1ea;border-radius:7px;padding:0 10px;color:var(--ink);outline:none; }
+    .field input:focus { border-color:#86b5ed;box-shadow:0 0 0 3px #edf5ff; }
+    .error-note { grid-column:1/-1;border-radius:7px;background:#fff1f1;color:#963535;padding:8px 10px;font-size:11px;display:none; }
+    .error-note.visible { display:block; }
+    .empty { background:#fff;border:1px dashed #ccd4df;border-radius:9px;padding:42px 20px;text-align:center;color:var(--muted); }
+    .empty strong { display:block;color:var(--ink);margin-bottom:6px; }
+    .toast { position:fixed;z-index:100;left:50%;bottom:20px;transform:translate(-50%,12px);background:#172033;color:#fff;border-radius:7px;padding:10px 12px;font-size:12px;opacity:0;transition:.2s; }
+    .toast.visible { opacity:1;transform:translate(-50%,0); }
+    @media(max-width:720px){
+      .header { height:64px;padding:0 12px; }
+      .title-row h1 { font-size:16px; }
+      .add-btn span { display:none; }
+      .add-btn { width:40px;padding:0;justify-content:center; }
+      .content { padding:12px; }
+      .card-header { align-items:flex-start; }
+      .card-actions { flex-wrap:wrap;justify-content:flex-end; }
+      .action-btn span { display:none; }
+      .action-btn { width:34px;padding:0;justify-content:center; }
+      .card-body { grid-template-columns:minmax(0,1fr); }
+      .field-link { grid-column:1/-1; }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-left">
+      <button id="backBtn" class="back" type="button" aria-label="Back"><i data-lucide="arrow-left"></i></button>
+      <div class="title-row"><h1>Data Sheets</h1><span id="phaseLabel" class="phase">ParkTown_phase_1</span></div>
+    </div>
+    <button id="addSheetBtn" class="add-btn" type="button"><i data-lucide="plus"></i><span>Sheet</span></button>
+  </header>
+
+  <main id="sheetList" class="content"></main>
+  <div id="toast" class="toast" role="status"></div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const projectPhase = params.get("phase") || "ParkTown_phase_1";
+    document.getElementById("phaseLabel").textContent = projectPhase;
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>'"]/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]);
+    }
+
+    function formatTime(value) {
+      if (!value) return "Never synced";
+      return new Date(value).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("visible");
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => toast.classList.remove("visible"), 2200);
+    }
+
+    function renderSheets(sheets) {
+      const list = document.getElementById("sheetList");
+      if (!sheets.length) {
+        list.innerHTML = `<div class="empty"><strong>No sheets connected</strong>Add a Google Sheet to start inventory sync.</div>`;
+        return;
+      }
+      list.innerHTML = sheets.map((sheet, index) => `
+        <article class="sheet-card" data-id="${sheet.id}">
+          <header class="card-header">
+            <div>
+              <div class="sheet-name"><h2>${escapeHtml(sheet.sheet_label || `Sheet ${index + 1}`)}</h2><span class="badge ${escapeHtml(sheet.sync_status)}">${escapeHtml(sheet.sync_status)}</span></div>
+              <div class="sheet-meta">Last synced: ${formatTime(sheet.last_synced_at)}${sheet.as_on_label ? ` · AS ON ${escapeHtml(sheet.as_on_label)}` : ""}</div>
+            </div>
+            <div class="card-actions">
+              <button class="action-btn sync-btn" type="button"><i data-lucide="refresh-cw"></i><span>Sync Now</span></button>
+              <button class="action-btn save-btn" type="button"><i data-lucide="save"></i><span>Save</span></button>
+              <button class="action-btn delete-btn" type="button"><i data-lucide="trash-2"></i><span>Delete</span></button>
+            </div>
+          </header>
+          <div class="card-body">
+            <label class="field field-link"><span>G-link</span><input class="link-input" type="url" value="${escapeHtml(sheet.sheet_url)}" /></label>
+            <div class="error-note ${sheet.error_message ? "visible" : ""}">${escapeHtml(sheet.error_message || "")}</div>
+          </div>
+        </article>
+      `).join("");
+
+      lucide.createIcons();
+      list.querySelectorAll(".sheet-card").forEach(card => {
+        const id = card.dataset.id;
+        card.querySelector(".sync-btn").addEventListener("click", () => syncSheet(id));
+        card.querySelector(".save-btn").addEventListener("click", () => saveSheet(id, card));
+        card.querySelector(".delete-btn").addEventListener("click", () => deleteSheet(id));
+      });
+    }
+
+    async function loadSheets() {
+      try {
+        const response = await fetch(`/api/sheets?project_phase=${encodeURIComponent(projectPhase)}`);
+        const data = await response.json();
+        renderSheets(data.sheets || []);
+      } catch (error) {
+        showToast("Unable to load sheets");
+      }
+    }
+
+    async function addSheet() {
+      const response = await fetch("/api/sheets", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({project_phase:projectPhase,sheet_label:`Sheet ${document.querySelectorAll(".sheet-card").length + 1}`,sheet_url:""})
+      });
+      if (response.status !== 201) {
+        const result = await response.json();
+        showToast(result.error || "Sheet could not be added");
+        return;
+      }
+      showToast("Sheet added");
+      await loadSheets();
+    }
+
+    async function saveSheet(id, card) {
+      const body = {
+        project_phase:projectPhase,
+        sheet_url:card.querySelector(".link-input").value
+      };
+      const response = await fetch(`/api/sheets/${id}`, {
+        method:"PUT",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(body)
+      });
+      const result = await response.json();
+      if (!response.ok) { showToast(result.error || "Unable to save sheet"); return; }
+      showToast("Sheet saved and synced");
+      await loadSheets();
+    }
+
+    async function syncSheet(id) {
+      const card = document.querySelector(`.sheet-card[data-id="${id}"]`);
+      card?.querySelector(".badge")?.classList.replace("synced","syncing");
+      const response = await fetch(`/api/sheets/${id}/sync`, {method:"POST"});
+      const result = await response.json();
+      showToast(response.ok ? "Inventory synced" : (result.sync?.error || "Sync failed"));
+      await loadSheets();
+    }
+
+    async function deleteSheet(id) {
+      if (!confirm("Delete this sheet connection?")) return;
+      await fetch(`/api/sheets/${id}`, {method:"DELETE"});
+      showToast("Sheet deleted");
+      await loadSheets();
+    }
+
+    document.getElementById("addSheetBtn").addEventListener("click", addSheet);
+    document.getElementById("backBtn").addEventListener("click", () => location.href = `/team?phase=${encodeURIComponent(projectPhase)}`);
+    lucide.createIcons();
+    loadSheets();
+  </script>
+</body>
+</html>

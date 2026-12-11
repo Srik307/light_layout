@@ -1,0 +1,76 @@
+import uuid
+from datetime import datetime, timezone
+
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import UniqueConstraint
+
+
+db = SQLAlchemy()
+
+
+class ProjectSheet(db.Model):
+    __tablename__ = "project_sheets"
+
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_phase = db.Column(db.Text, nullable=False, index=True)
+    sheet_label = db.Column(db.Text, nullable=False)
+    start_plot = db.Column(db.Text, nullable=False)
+    end_plot = db.Column(db.Text, nullable=False)
+    sheet_url = db.Column(db.Text, nullable=False)
+    spreadsheet_id = db.Column(db.Text, nullable=False)
+    gid = db.Column(db.Text, nullable=False, default="0")
+    as_on_label = db.Column(db.Text)
+    reported_vacant_count = db.Column(db.Integer)
+    last_synced_at = db.Column(db.DateTime(timezone=True))
+    sync_status = db.Column(db.Text, nullable=False, default="syncing")
+    error_message = db.Column(db.Text)
+    created_by = db.Column(db.String(36))
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    inventory = db.relationship("PlotInventory", back_populates="source_sheet", cascade="all, delete-orphan")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "project_phase": self.project_phase,
+            "sheet_label": self.sheet_label,
+            "start_plot": self.start_plot,
+            "end_plot": self.end_plot,
+            "sheet_url": self.sheet_url,
+            "spreadsheet_id": self.spreadsheet_id,
+            "gid": self.gid,
+            "as_on_label": self.as_on_label,
+            "reported_vacant_count": self.reported_vacant_count,
+            "last_synced_at": self.last_synced_at.isoformat() if self.last_synced_at else None,
+            "sync_status": self.sync_status,
+            "error_message": self.error_message,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class PlotInventory(db.Model):
+    __tablename__ = "plot_inventory"
+    __table_args__ = (UniqueConstraint("project_phase", "plot_no", name="uq_plot_inventory_phase_plot"),)
+
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_phase = db.Column(db.Text, nullable=False, index=True)
+    plot_no = db.Column(db.Text, nullable=False, index=True)
+    sqft = db.Column(db.Numeric(12, 2))
+    facing = db.Column(db.Text)
+    status = db.Column(db.Text, nullable=False, default="Available")
+    source_sheet_id = db.Column(db.String(36), db.ForeignKey("project_sheets.id", ondelete="CASCADE"), nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    source_sheet = db.relationship("ProjectSheet", back_populates="inventory")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "project_phase": self.project_phase,
+            "plot_no": self.plot_no,
+            "sqft": float(self.sqft) if self.sqft is not None else None,
+            "facing": self.facing,
+            "status": self.status,
+            "source_sheet_id": self.source_sheet_id,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
