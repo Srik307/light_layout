@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+import time
 from urllib.parse import parse_qs, urlparse
 
 import requests
@@ -39,14 +40,36 @@ def extract_sheet_url(url):
 
 
 def build_fetch_urls(spreadsheet_id, gid="0"):
-    export_url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=csv&gid={gid}"
-    gviz_url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/gviz/tq?tqx=out:json&gid={gid}"
+    cache_buster = time.time_ns()
+    export_url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=csv&gid={gid}&t={cache_buster}"
+    gviz_url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/gviz/tq?tqx=out:json&gid={gid}&t={cache_buster}"
     return export_url, gviz_url
 
 
 def fetch_sheet_csv(spreadsheet_id, gid="0"):
+    if gid == "0":
+        try:
+            workbook = requests.get(
+                f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit",
+                timeout=20,
+                headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
+            )
+            if workbook.status_code == 200:
+                discovered_gids = list(dict.fromkeys(re.findall(r"[?&#]gid=(\\d+)", workbook.text)))
+                if discovered_gids:
+                    texts = []
+                    for tab_gid in discovered_gids:
+                        tab_text = fetch_sheet_csv(spreadsheet_id, tab_gid)
+                        if tab_text:
+                            texts.append(tab_text)
+                    if texts:
+                        return "\n".join(texts)
+        except Exception:
+            pass
+
     export_url, gviz_url = build_fetch_urls(spreadsheet_id, gid)
-    response = requests.get(export_url, timeout=20)
+    headers = {"Cache-Control": "no-cache", "Pragma": "no-cache"}
+    response = requests.get(export_url, timeout=20, headers=headers)
     if response.status_code in (401, 403):
         raise RuntimeError("Google Sheet is private or not published. Share it with the server account or publish it to the web.")
     if response.status_code == 200:
@@ -56,7 +79,7 @@ def fetch_sheet_csv(spreadsheet_id, gid="0"):
             raise RuntimeError("Google Sheet is private or not published. Share it with the server account or publish it to the web.")
         return text
 
-    response = requests.get(gviz_url, timeout=20)
+    response = requests.get(gviz_url, timeout=20, headers=headers)
     if response.status_code == 200:
         text = response.text
         start = text.find("{")
@@ -168,38 +191,46 @@ def parse_sheet_csv(text, start_plot=None, end_plot=None):
     records = []
     split_groups = {}
     warnings = []
-    for row in rows[header_index + 1:]:
-        padded = (row + [""] * 4)[:4]
-        plot_no = normalize_key(padded[0])
-        if not plot_no:
-            continue
+    header_indexes = [
+        index for index, row in enumerate(rows)
+        if len(row) >= 4
+        and normalize_key(row[0]) == "PLOT NO"
+        and normalize_key(row[3]) == "STATUS"
+    ]
+    for block_index, current_header in enumerate(header_indexes):
+        block_end = header_indexes[block_index + 1] if block_index + 1 < len(header_indexes) else len(rows)
+        for row in rows[current_header + 1:block_end]:
+            padded = (row + [""] * 4)[:4]
+            plot_no = normalize_key(padded[0])
+            if not plot_no:
+                continue
 
-        if numeric_plot_number(plot_no) is None and not any(plot_no.startswith(prefix) for prefix in ("SHOP", "COMMERCIAL", "PRIMARY", "HEALTH")):
-            continue
-        sqft = parse_number(padded[1])
-        facing = normalize_key(padded[2])
-        try:
-            status = parse_status(padded[3])
-        except ValueError as error:
-            warnings.append(str(error))
-            continue
+            if numeric_plot_number(plot_no) is None and not any(plot_no.startswith(prefix) for prefix in ("SHOP", "COMMERCIAL", "PRIMARY", "HEALTH")):
+                continue
+            sqft = parse_number(padded[1])
+            facing = normalize_key(padded[2])
+            try:
+                status = parse_status(padded[3])
+            except ValueError as error:
+                warnings.append(str(error))
+                continue
 
-        records.append({
-            "plot_no": plot_no,
-            "sqft": sqft,
-            "facing": facing,
-            "status": status,
-        })
-
-        base_plot, suffix = split_suffix(plot_no)
-        if suffix:
-            split_groups.setdefault(base_plot, []).append({
+            records.append({
                 "plot_no": plot_no,
                 "sqft": sqft,
                 "facing": facing,
                 "status": status,
-                "suffix": suffix,
             })
+
+            base_plot, suffix = split_suffix(plot_no)
+            if suffix:
+                split_groups.setdefault(base_plot, []).append({
+                    "plot_no": plot_no,
+                    "sqft": sqft,
+                    "facing": facing,
+                    "status": status,
+                    "suffix": suffix,
+                })
 
     duplicate_counts = {}
     for record in records:

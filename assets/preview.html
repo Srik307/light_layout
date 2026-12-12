@@ -3,11 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1777e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="shortcut icon" type="image/png" href="/logo.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
   <title>Park Town — Agent Map</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
   <style>
     :root {
+      --sheet-height: 40vh;
       --ink: #172033;
       --muted: #687086;
       --line: #dfe4ec;
@@ -50,7 +58,7 @@
     .search-result strong { display: block; font-size: 13px; }
     .search-result span { color: var(--muted); font-size: 11px; }
 
-    .map-tools { position: fixed; z-index: 800; right: 12px; bottom: 352px; display: flex; flex-direction: column; gap: 8px; }
+    .map-tools { position: fixed; z-index: 800; right: 12px; bottom: calc(var(--sheet-height) + 22px); display: flex; flex-direction: column; gap: 8px; transition: bottom .18s ease; }
     .map-tools .icon-btn { width: 42px; height: 42px; }
     .context-actions { display: none; }
     .context-actions.visible { display: flex; flex-direction: column-reverse; }
@@ -58,7 +66,7 @@
     .context-actions .navigate { background: var(--brand); }
 
     .nav-banner {
-      position: fixed; z-index: 900; left: 50%; bottom: 346px; transform: translateX(-50%);
+      position: fixed; z-index: 900; left: 50%; bottom: calc(var(--sheet-height) + 16px); transform: translateX(-50%);
       min-width: 220px; max-width: calc(100% - 24px); background: #172033; color: #fff; border-radius: 8px;
       padding: 9px 12px; box-shadow: 0 8px 22px rgba(20,30,48,.25); display: none; align-items: center; justify-content: space-between; gap: 12px;
     }
@@ -92,11 +100,13 @@
     .site-dialog-actions button { height: 40px; border: 1px solid #dce2ea; border-radius: 7px; background: #fff; color: var(--ink); padding: 0 12px; font-weight: 800; }
 
     .bottom-sheet {
-      position: fixed; z-index: 850; left: 0; right: 0; bottom: 0; height: 330px;
+      position: fixed; z-index: 850; left: 0; right: 0; bottom: 0; height: var(--sheet-height);
       background: var(--panel); border-top: 1px solid rgba(25,36,54,.10); border-radius: 10px 10px 0 0;
       box-shadow: 0 -10px 30px rgba(35,47,68,.12); display: flex; flex-direction: column;
     }
-    .sheet-grip { width: 38px; height: 4px; border-radius: 3px; background: #cbd1dc; margin: 7px auto 3px; }
+    .bottom-sheet { transition: height .18s ease; }
+    .bottom-sheet.dragging { transition: none; }
+    .sheet-grip { width: 38px; height: 5px; border-radius: 3px; background: #cbd1dc; margin: 7px auto 3px; cursor: ns-resize; touch-action: none; }
     .sheet-header { height: 54px; flex: 0 0 54px; display: flex; align-items: center; justify-content: space-between; padding: 4px 12px 7px 16px; border-bottom: 1px solid #edf0f4; }
     .sheet-title { display: flex; align-items: center; gap: 7px; }
     .sheet-title h2 { margin: 0; font-size: 15px; }
@@ -106,10 +116,10 @@
     .sort-btn svg { width: 15px; height: 15px; }
 
     .plot-list { flex: 1; overflow-y: auto; padding: 8px 10px 18px; display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 8px; align-content: start; }
-    .plot-card { min-height: 118px; border: 1px solid #e4e8ef; border-radius: 8px; background: #fff; padding: 10px 11px; text-align: left; transition: border-color .15s, background .15s, box-shadow .15s; }
+    .plot-card { min-height: 104px; height: 104px; border: 1px solid #e4e8ef; border-radius: 8px; background: #fff; padding: 10px 11px; text-align: left; cursor: pointer; overflow: hidden; transition: border-color .15s, background .15s, box-shadow .15s; }
     .plot-card:hover { border-color: #b9c5d7; }
     .plot-card.selected { border: 2px solid var(--brand); background: #f4f8fd; box-shadow: 0 4px 12px rgba(23,119,229,.10); padding: 9px 10px; }
-    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .card-top { height: 28px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 7px; }
     .plot-number { font-size: 16px; font-weight: 800; }
     .status-badge { border-radius: 10px; padding: 4px 7px; font-size: 10px; font-weight: 800; white-space: nowrap; }
     .status-available { color: #17683c; background: #daf1e4; }
@@ -117,12 +127,18 @@
     .status-sold { color: #8f2929; background: #fde3e3; }
     .status-booked { color: #51408c; background: #ebe7f8; }
     .status-amenity { color: #4e5968; background: #e7eaef; }
-    .card-meta { margin-top: 9px; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .card-meta { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
     .meta-cell { min-width: 0; }
     .meta-cell span { display: block; color: #8991a0; font-size: 9px; text-transform: uppercase; letter-spacing: .04em; }
     .meta-cell strong { display: block; margin-top: 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     .plot-label { width: auto !important; background: transparent; border: 0; box-shadow: none; color: #172033; font-weight: 800; text-align: center; text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff; pointer-events: none; line-height: 1.2; }
+    .map-wishlist-heart { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 4px; border: 1px solid #d84c4c; border-radius: 50%; background: #fff; color: #d84c4c; vertical-align: middle; text-shadow: none; }
+    .map-wishlist-heart svg { width: 13px; height: 13px; fill: currentColor; }
+    .plot-heart-btn { width: 30px; height: 30px; margin: 0; border: 1px solid #dce2ea; border-radius: 7px; background: #fff; color: #d84c4c; display: grid; place-items: center; padding: 0; }
+    .plot-heart-btn svg { width: 16px; height: 16px; }
+    .plot-heart-btn.active svg { fill: currentColor; }
+    .missing-sheet-tag { display:inline-flex;align-items:center;min-height:20px;border-radius:10px;background:#fff1f1;color:#963535;padding:3px 7px;font-size:9px;font-weight:800;white-space:nowrap; }
     .gps-marker-image { width: 44px; height: 44px; display: block; object-fit: contain; transform-origin: 22px 22px; }
 
     .profile-popover { position: fixed; z-index: 1100; right: 12px; top: 64px; width: 250px; background: #fff; border: 1px solid #e1e5ec; border-radius: 9px; box-shadow: 0 14px 34px rgba(27,39,62,.18); padding: 12px; display: none; }
@@ -179,9 +195,7 @@
       .brand-chip { min-width: 102px; }
       .brand-copy small { display: none; }
       .plot-list { grid-template-columns: 1fr; }
-      .bottom-sheet { height: 300px; }
-      .map-tools { bottom: 322px; }
-      .nav-banner { bottom: 316px; }
+      .bottom-sheet { height: var(--sheet-height); }
       .sheet-header { height: 50px; flex-basis: 50px; }
       .plot-card { min-height: 104px; }
     }
@@ -213,7 +227,7 @@
     <h3>Agent workspace</h3>
     <div class="profile-menu">
       <button id="sheetsMenuBtn" type="button"><i data-lucide="table-2"></i><span>Sheets</span></button>
-      <button type="button" disabled><i data-lucide="users"></i><span>Clients</span></button>
+      <button id="clientsMenuBtn" type="button"><i data-lucide="users"></i><span>Clients</span></button>
       <button type="button" disabled><i data-lucide="user-round-cog"></i><span>Accounts</span></button>
     </div>
     <div class="sync-row"><span id="syncStatus">Inventory ready</span><button id="syncBtn" type="button">Refresh</button></div>
@@ -350,6 +364,12 @@
       layoutBoundsCache: null,
       followingGps: false,
       sortByDistance: false,
+      sharedToken: new URLSearchParams(location.search).get("c") || null,
+      sharedClient: null,
+      wishlistClientId: new URLSearchParams(location.search).get("wishlistClient") || null,
+      activeProjectPhase: new URLSearchParams(location.search).get("phase") || "ParkTown_phase_1",
+      wishlistKeys: new Set(),
+      wishlistFilterActive: false,
       plantationKeys: new Set([
         "518","519","520","521","522","523","524","525","526","527","528","529","530","531","532","533","534","535",
         "552","553","554","555","556","557","558","579","580","581","582","583","584","585","586","587","588","589","590","591","592",
@@ -387,6 +407,15 @@
       return statusConfig[getStatus(record)] || statusConfig.AVAILABLE;
     }
 
+    function resolveFacing(record) {
+      const candidates = [record?.facing, record?.feature?.properties?.facing, record?.feature?.properties?.Facing];
+      for (const candidate of candidates) {
+        const normalized = normalizeFacing(candidate);
+        if (normalized) return normalized;
+      }
+      return "—";
+    }
+
     function normalizeFacing(value) {
       const facing = normalizeKey(value);
       const map = { "NORTH": "N", "NORTH EAST": "NE", "NORTHEAST": "NE", "NE": "NE", "EAST": "E", "SOUTH EAST": "SE", "SOUTHEAST": "SE", "SE": "SE", "SOUTH": "S", "SOUTH WEST": "SW", "SOUTHWEST": "SW", "SW": "SW", "WEST": "W", "NORTH WEST": "NW", "NORTHWEST": "NW", "NW": "NW", "N": "N", "E": "E", "S": "S", "W": "W", "CORNER": "" };
@@ -399,6 +428,8 @@
 
     function recordMatchesFilters(record) {
       const filters = state.filters;
+      if (state.sharedToken && record.notFoundInSheets) return false;
+      if ((state.sharedToken || state.wishlistClientId) && state.wishlistFilterActive && !state.wishlistKeys.has(record.key)) return false;
       const sqft = Number(record.sqft || 0);
       if (sqft < filters.minSqft || sqft > filters.maxSqft) return false;
 
@@ -409,7 +440,7 @@
       }
 
       if (filters.facings.length) {
-        if (!filters.facings.includes(normalizeFacing(record.facing))) return false;
+        if (!filters.facings.includes(resolveFacing(record))) return false;
       }
 
       if (filters.type) {
@@ -423,6 +454,10 @@
       const props = feature.properties || {};
       const record = state.plotRecords.find((item) => item.key === normalizeKey(props.plot_no));
       if (!record) return { color: "#435169", weight: 1.1, fillColor: "#98a3b2", fillOpacity: 0.45 };
+
+      if (state.sharedToken && record.notFoundInSheets) {
+        return { color: "#98a3af", weight: 0, fillColor: "#98a3af", fillOpacity: 0, interactive: false };
+      }
 
       const matches = recordMatchesFilters(record);
       if (!matches) return { color: "#9aa3af", weight: 0.8, fillColor: "#cfd4da", fillOpacity: 0.22 };
@@ -474,8 +509,9 @@
           cx: Number(props.cx),
           cy: Number(props.cy),
           feature,
+          notFoundInSheets: !state.inventory.has(key),
           sheetStatus: live.status || "",
-          facing: live.facing || props.facing || "",
+          facing: live.facing || props.facing || props.Facing || "",
           roadWidth: live.road_width || props.road_width || "",
           pricePerSqft: live.price_per_sqft || "",
           totalPrice: live.total_price || "",
@@ -494,18 +530,23 @@
       const labelWidth = Math.max(48, zoom >= 19 ? 72 : zoom === 18 ? 60 : 44);
       const showFacingTags = state.filters.facings.length > 2;
       state.plotRecords.forEach((record) => {
+        if (state.sharedToken && record.notFoundInSheets) return;
         if (!record.cx || !record.cy || !recordMatchesFilters(record)) return;
         const facing = normalizeFacing(record.facing);
+        const heartBadge = state.wishlistKeys.has(record.key)
+          ? '<span class="map-wishlist-heart"><i data-lucide="heart"></i></span>'
+          : '';
         L.marker([record.cy, record.cx], {
           interactive: false,
           icon: L.divIcon({
             className: "plot-label",
-            html: `<span style="font-size:${fontSize}px">${escapeHtml(showFacingTags && facing ? `${record.plotNo} · ${facing}` : record.plotNo)}</span>`,
+            html: `${heartBadge}<span style="font-size:${fontSize}px">${escapeHtml(showFacingTags && facing ? `${record.plotNo} · ${facing}` : record.plotNo)}</span>`,
             iconSize: [labelWidth, labelHeight],
             iconAnchor: [labelWidth / 2, labelHeight / 2]
           })
         }).addTo(labelsGroup);
       });
+      if (window.lucide) lucide.createIcons();
     }
 
     function renderMap() {
@@ -522,6 +563,10 @@
         renderer: L.canvas({ padding: 0.5 }),
         style: stylePlot,
         onEachFeature: (feature, layer) => {
+          if (state.sharedToken) {
+            const record = state.plotRecords.find((item) => item.key === normalizeKey(feature.properties?.plot_no));
+            if (record?.notFoundInSheets) return;
+          }
           layer.on("click", () => selectPlot(normalizeKey(feature.properties?.plot_no)));
         }
       }).addTo(map);
@@ -546,6 +591,7 @@
     function renderPlotList() {
       const list = document.getElementById("plotList");
       let records = [...state.plotRecords].filter(recordMatchesFilters);
+      if (state.sharedToken) records = records.filter((record) => !record.notFoundInSheets);
 
       if (state.sortByDistance && state.gpsPosition) {
         records.sort((a, b) => (distanceForRecord(a) ?? Infinity) - (distanceForRecord(b) ?? Infinity));
@@ -556,21 +602,35 @@
       document.getElementById("plotCount").textContent = String(records.length);
       list.innerHTML = records.map((record) => {
         const status = getStatusInfo(record);
-        const distance = distanceForRecord(record);
-        return `<button class="plot-card ${record.key === state.selectedKey ? "selected" : ""}" data-key="${encodeURIComponent(record.key)}" type="button">
-          <div class="card-top"><span class="plot-number">Plot ${escapeHtml(record.plotNo)}</span><span class="status-badge ${status.className}">${status.label}</span></div>
-          <div class="card-meta">
+        const facing = resolveFacing(record);
+        const heart = (state.sharedToken || (state.wishlistClientId && state.wishlistKeys.has(record.key)))
+          ? `<button class="plot-heart-btn ${state.wishlistKeys.has(record.key) ? "active" : ""}" data-heart-key="${encodeURIComponent(record.key)}" type="button" aria-label="Toggle wishlist"><i data-lucide="heart"></i></button>`
+          : "";
+        const missingTag = record.notFoundInSheets
+          ? '<span class="missing-sheet-tag">Not found in sheets</span>'
+          : "";
+        return `<article class="plot-card ${record.key === state.selectedKey ? "selected" : ""}" data-key="${encodeURIComponent(record.key)}">
+          <div class="card-top"><span class="plot-number">Plot ${escapeHtml(record.plotNo)}</span><span class="status-badge ${status.className}">${status.label}</span>${heart}</div>
+          ${missingTag ? `<div style="margin-top:7px">${missingTag}</div>` : ""}
+          <div class="card-meta" ${record.notFoundInSheets ? 'style="margin-top:6px"' : ""}>
             <div class="meta-cell"><span>Area</span><strong>${formatNumber(record.sqft)} sq.ft</strong></div>
-            <div class="meta-cell"><span>Facing</span><strong>${escapeHtml(record.facing || "—")}</strong></div>
-            <div class="meta-cell"><span>Road</span><strong>${escapeHtml(record.roadWidth || "—")}</strong></div>
-            <div class="meta-cell"><span>Distance</span><strong>${distance == null ? "GPS off" : formatDistance(distance).split(" · ")[0]}</strong></div>
+            <div class="meta-cell"><span>Facing</span><strong>${escapeHtml(facing)}</strong></div>
           </div>
-        </button>`;
+        </article>`;
       }).join("");
 
       list.querySelectorAll(".plot-card").forEach((card) => {
-        card.addEventListener("click", () => selectPlot(decodeURIComponent(card.dataset.key), true));
+        card.addEventListener("click", (event) => {
+          if (!event.target.closest(".plot-heart-btn")) selectPlot(decodeURIComponent(card.dataset.key), true);
+        });
       });
+      list.querySelectorAll(".plot-heart-btn").forEach((button) => {
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          toggleWishlistFromMap(decodeURIComponent(button.dataset.heartKey));
+        });
+      });
+      if (window.lucide) lucide.createIcons();
     }
 
     function escapeHtml(value) {
@@ -1245,9 +1305,14 @@
       return rows.map((values) => Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""])));
     }
 
+    function setSyncStatus(message) {
+      const syncStatus = document.getElementById("syncStatus");
+      if (syncStatus) syncStatus.textContent = message;
+    }
+
     async function syncInventory() {
-      const projectPhase = new URLSearchParams(location.search).get("phase") || "ParkTown_phase_1";
-      document.getElementById("syncStatus").textContent = "Syncing inventory...";
+      const projectPhase = state.activeProjectPhase || new URLSearchParams(location.search).get("phase") || "ParkTown_phase_1";
+      setSyncStatus("Syncing inventory...");
 
       try {
         const response = await fetch(`/api/inventory?project_phase=${encodeURIComponent(projectPhase)}&ts=${Date.now()}`, { cache: "no-store" });
@@ -1256,13 +1321,13 @@
           if (Array.isArray(payload.inventory)) {
             state.inventory = new Map(payload.inventory.map((row) => [normalizeKey(row.plot_no), {
               status: row.status,
-              facing: row.facing,
+              facing: row.facing || row.Facing || "",
               road_width: row.road_width || "",
               sqft: row.sqft,
               remarks: row.remarks || ""
             }]).filter(([key]) => key));
             localStorage.setItem(`parkTownInventory:${projectPhase}`, JSON.stringify(payload.inventory));
-            document.getElementById("syncStatus").textContent = `Synced · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+            setSyncStatus(`Synced · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
             buildPlotRecords(state.plotsGeoJson);
             updateMapStyles();
             renderPlotList();
@@ -1274,7 +1339,7 @@
         if (cached) {
           const rows = JSON.parse(cached);
           state.inventory = new Map(rows.map((row) => [normalizeKey(row.plot_no), row]).filter(([key]) => key));
-          document.getElementById("syncStatus").textContent = "Cached inventory · offline";
+          setSyncStatus("Cached inventory · offline");
           buildPlotRecords(state.plotsGeoJson);
           updateMapStyles();
           renderPlotList();
@@ -1284,7 +1349,7 @@
 
       const url = new URLSearchParams(location.search).get("sheet") || window.PARK_TOWN_SHEET_CSV;
       if (!url) {
-        document.getElementById("syncStatus").textContent = "Demo inventory · connect Sheet";
+        setSyncStatus("Demo inventory · connect Sheet");
         buildPlotRecords(state.plotsGeoJson);
         updateMapStyles();
         renderPlotList();
@@ -1298,23 +1363,23 @@
         const rows = parseCsv(text);
         state.inventory = new Map(rows.map((row) => [normalizeKey(row.plot_no), {
           status: row.status,
-          facing: row.facing,
+          facing: row.facing || row.FACING || "",
           road_width: row.road_width,
           price_per_sqft: row.price_per_sqft,
           total_price: row.total_price,
           remarks: row.remarks
         }]).filter(([key]) => key));
         localStorage.setItem("parkTownInventory", JSON.stringify(rows));
-        document.getElementById("syncStatus").textContent = `Synced · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+        setSyncStatus(`Synced · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
         showToast("Inventory refreshed");
       } catch (error) {
         const cached = localStorage.getItem("parkTownInventory");
         if (cached) {
           const rows = JSON.parse(cached);
           state.inventory = new Map(rows.map((row) => [normalizeKey(row.plot_no), row]).filter(([key]) => key));
-          document.getElementById("syncStatus").textContent = "Cached inventory · offline";
+          setSyncStatus("Cached inventory · offline");
         } else {
-          document.getElementById("syncStatus").textContent = "Offline · demo inventory";
+          setSyncStatus("Offline · demo inventory");
         }
       }
 
@@ -1331,11 +1396,118 @@
       showToast.timer = setTimeout(() => toast.classList.remove("visible"), 2200);
     }
 
+    async function configureWishlistMode() {
+      if (state.sharedToken) {
+        try {
+          const response = await fetch(`/api/shared/${encodeURIComponent(state.sharedToken)}`);
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "This shared map link is invalid");
+          state.sharedClient = data.client;
+          state.activeProjectPhase = data.client.project_phase;
+          state.wishlistKeys = new Set((data.wishlist || []).map(normalizeKey));
+          document.getElementById("shareViewBtn").style.display = "none";
+          const brandName = document.querySelector(".brand-copy strong");
+          const brandSubtitle = document.querySelector(".brand-copy small");
+          if (brandName) brandName.textContent = data.client.display_name;
+          if (brandSubtitle) brandSubtitle.textContent = `Shared by ${data.agent.name}`;
+          document.querySelector(".profile-menu")?.remove();
+          const profileHeading = document.querySelector(".profile-popover h3");
+          if (profileHeading) profileHeading.textContent = data.client.display_name;
+          const syncRow = document.querySelector(".sync-row");
+          if (syncRow) syncRow.innerHTML = `<span>Shared by ${escapeHtml(data.agent.name)}</span>`;
+          const topActions = document.querySelector(".top-actions");
+          if (topActions) {
+            const toggle = document.createElement("button");
+            toggle.id = "wishlistTopToggle";
+            toggle.className = "icon-btn";
+            toggle.type = "button";
+            toggle.title = "Wishlist filter";
+            toggle.innerHTML = '<i data-lucide="heart"></i><span id="wishlistCountBadge">0</span>';
+            topActions.prepend(toggle);
+            toggle.addEventListener("click", () => {
+              state.wishlistFilterActive = !state.wishlistFilterActive;
+              toggle.classList.toggle("selected", state.wishlistFilterActive);
+              updateMapStyles();
+              rebuildLabels();
+              renderPlotList();
+            });
+            const wishlistCountBadge = document.getElementById("wishlistCountBadge");
+            if (wishlistCountBadge) wishlistCountBadge.textContent = String(state.wishlistKeys.size);
+          }
+        } catch (error) {
+          showToast(error.message);
+          throw error;
+        }
+      }
+
+      if (state.wishlistClientId) {
+        try {
+          const [clientResponse, wishlistResponse] = await Promise.all([
+            fetch(`/api/clients/${encodeURIComponent(state.wishlistClientId)}`),
+            fetch(`/api/clients/${encodeURIComponent(state.wishlistClientId)}/wishlist`)
+          ]);
+          const clientData = await clientResponse.json();
+          const wishlistData = await wishlistResponse.json();
+          if (!clientResponse.ok) throw new Error(clientData.error || "Unable to load wishlist");
+          state.activeProjectPhase = clientData.client.project_phase;
+          state.wishlistKeys = new Set((wishlistData.wishlist || []).map((item) => normalizeKey(item.plot_no)));
+          document.getElementById("shareViewBtn").style.display = "none";
+          const wishlistBrandName = document.querySelector(".brand-copy strong");
+          const wishlistBrandSubtitle = document.querySelector(".brand-copy small");
+          if (wishlistBrandName) wishlistBrandName.textContent = `${clientData.client.internal_name}'s Wishlist`;
+          if (wishlistBrandSubtitle) wishlistBrandSubtitle.textContent = "Wishlist inspection";
+          document.querySelector(".brand-chip").onclick = () => location.href = `/team?phase=${encodeURIComponent(state.activeProjectPhase)}`;
+        } catch (error) {
+          showToast(error.message);
+          throw error;
+        }
+      }
+
+      if (state.sharedToken || state.wishlistClientId) {
+        const shareButton = document.getElementById("shareViewBtn");
+        if (shareButton) shareButton.style.display = "none";
+      }
+    }
+
+    async function toggleWishlistFromMap(key) {
+      const normalized = normalizeKey(key);
+      if (state.sharedToken) {
+        const isLiked = state.wishlistKeys.has(normalized);
+        try {
+          const response = await fetch(isLiked
+            ? `/api/shared/${encodeURIComponent(state.sharedToken)}/wishlist/${encodeURIComponent(normalized)}`
+            : `/api/shared/${encodeURIComponent(state.sharedToken)}/wishlist`, {
+            method: isLiked ? "DELETE" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: isLiked ? "{}" : JSON.stringify({ plot_no: normalized })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Unable to update wishlist");
+          if (isLiked) state.wishlistKeys.delete(normalized); else state.wishlistKeys.add(normalized);
+        } catch (error) { showToast(error.message); return; }
+      } else if (state.wishlistClientId) {
+        if (!state.wishlistKeys.has(normalized)) return;
+        if (!confirm("You are removing this plot from the wishlist of this client")) return;
+        try {
+          const response = await fetch(`/api/clients/${encodeURIComponent(state.wishlistClientId)}/wishlist/${encodeURIComponent(normalized)}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Unable to remove plot");
+          state.wishlistKeys.delete(normalized);
+        } catch (error) { showToast(error.message); return; }
+      }
+      updateMapStyles();
+      rebuildLabels();
+      renderPlotList();
+      const count = document.getElementById("wishlistCountBadge");
+      if (count) count.textContent = String(state.wishlistKeys.size);
+    }
+
     async function init() {
+      await configureWishlistMode();
       const [surfaceResponse, navigationResponse, plotsResponse] = await Promise.all([
-        fetch("./roads_surface.geojson"),
-        fetch("./roads.geojson"),
-        fetch("./plots.geojson")
+        fetch("/roads_surface.geojson"),
+        fetch("/roads.geojson"),
+        fetch("/plots.geojson")
       ]);
       state.roadSurfaceGeoJson = await surfaceResponse.json();
       state.navigationRoadsGeoJson = await navigationResponse.json();
@@ -1352,7 +1524,13 @@
       await syncInventory();
 
       const requestedPlot = new URLSearchParams(location.search).get("plot");
-      if (requestedPlot) selectPlot(normalizeKey(requestedPlot));
+      if (requestedPlot) {
+        selectPlot(normalizeKey(requestedPlot));
+        if (state.wishlistClientId || state.sharedToken) {
+          const record = state.plotRecords.find((item) => item.key === normalizeKey(requestedPlot));
+          if (record?.cy && record?.cx) map.flyTo([record.cy, record.cx], 20, { duration: 0.7 });
+        }
+      }
 
       const syncInterval = Math.max(30000, Number(window.PARK_TOWN_SYNC_INTERVAL_MS || 300000));
       window.setInterval(syncInventory, syncInterval);
@@ -1369,7 +1547,8 @@
     document.getElementById("sortBtn").addEventListener("click", (event) => {
       state.sortByDistance = !state.sortByDistance;
       event.currentTarget.classList.toggle("active", state.sortByDistance);
-      event.currentTarget.querySelector("span").textContent = state.sortByDistance ? "Sort: Distance" : "Sort: Plot No";
+      const sortLabel = event.currentTarget.querySelector("span");
+      if (sortLabel) sortLabel.textContent = state.sortByDistance ? "Sort: Distance" : "Sort: Plot No";
       if (state.sortByDistance && !state.gpsPosition) startGps();
       renderPlotList();
     });
@@ -1416,6 +1595,10 @@
     document.getElementById("sheetsMenuBtn").addEventListener("click", () => {
       const projectPhase = new URLSearchParams(location.search).get("phase") || "ParkTown_phase_1";
       location.href = `/team/sheets?phase=${encodeURIComponent(projectPhase)}`;
+    });
+    document.getElementById("clientsMenuBtn").addEventListener("click", () => {
+      const projectPhase = new URLSearchParams(location.search).get("phase") || "ParkTown_phase_1";
+      location.href = `/team?phase=${encodeURIComponent(projectPhase)}`;
     });
 
     function cloneDraftFilters() {
@@ -1542,15 +1725,79 @@
       cloneDraftFilters();
     });
 
+    function setBottomSheetHeight(height) {
+      const minHeight = window.innerHeight * 0.25;
+      const maxHeight = window.innerHeight * 0.75;
+      const clampedHeight = Math.max(minHeight, Math.min(maxHeight, height));
+      document.documentElement.style.setProperty("--sheet-height", `${clampedHeight}px`);
+      if (window.map) map.invalidateSize({ pan: false });
+    }
+
+    function setupBottomSheetResize() {
+      const sheet = document.querySelector(".bottom-sheet");
+      const grip = document.querySelector(".sheet-grip");
+      if (!sheet || !grip) return;
+
+      let dragStartY = 0;
+      let startHeight = 0;
+
+      grip.addPointerCapture?.(1);
+      grip.addEventListener("pointerdown", (event) => {
+        dragStartY = event.clientY;
+        startHeight = sheet.getBoundingClientRect().height;
+        sheet.classList.add("dragging");
+        grip.setPointerCapture(event.pointerId);
+        event.preventEvent?.();
+        event.preventDefault();
+      });
+
+      grip.addEventListener("pointermove", (event) => {
+        if (!grip.hasPointerCapture(event.pointerId)) return;
+        const deltaY = dragStartY - event.clientY;
+        setBottomSheetHeight(startHeight + deltaY);
+      });
+
+      const finishDrag = (event) => {
+        if (grip.hasPointerCapture(event.pointerId)) grip.releasePointerCapture(event.pointerId);
+        sheet.classList.remove("dragging");
+        const height = sheet.getBoundingClientRect().height;
+        const snapPoints = [0.25, 0.50, 0.75].map((ratio) => window.innerHeight * ratio);
+        const snappedHeight = snapPoints.reduce((closest, point) =>
+          Math.abs(point - height) < Math.abs(closest - height) ? point : closest
+        , snapPoints[0]);
+        setBottomSheetHeight(snappedHeight);
+      };
+
+      grip.addEventListener("pointerup", finishDrag);
+      grip.addEventListener("pointercancel", finishDrag);
+
+      grip.addEventListener("dblclick", () => {
+        const height = sheet.getBoundingClientRect().height;
+        const viewportHeight = window.innerHeight;
+        setBottomSheetHeight(height < viewportHeight * 0.5 ? viewportHeight * 0.75 : viewportHeight * 0.25);
+      });
+
+      window.addEventListener("resize", () => {
+        setBottomSheetHeight(sheet.getBoundingClientRect().height);
+      });
+    }
+
     document.addEventListener("click", (event) => {
       if (!event.target.closest(".search-box")) document.getElementById("searchResults").style.display = "none";
       if (!event.target.closest("#profileBtn") && !event.target.closest("#profilePopover")) document.getElementById("profilePopover").classList.remove("visible");
     });
 
+    setupBottomSheetResize();
     map.on("zoomend", rebuildLabels);
     map.on("movestart", () => { if (state.followingGps) state.followingGps = false; });
     lucide.createIcons();
-    init().catch((error) => showToast(`Unable to load layout: ${error.message}`));
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    init().catch((error) => {
+      console.error("Layout startup failed", error?.stack || error);
+      showToast(`Unable to load layout: ${error.message}`);
+    });
   </script>
 </body>
 </html>

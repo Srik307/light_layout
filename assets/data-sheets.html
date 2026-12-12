@@ -3,6 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1777e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="shortcut icon" type="image/png" href="/logo.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
   <title>Park Town — Data Sheets</title>
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -28,6 +35,16 @@
     .badge.syncing { background:#dceaff;color:#1766b5; }
     .badge.error { background:#fde3e3;color:#8f2929; }
     .sheet-meta { color:var(--muted);font-size:11px;margin-top:3px; }
+    .sheet-pills { display:flex;flex-wrap:wrap;gap:6px;margin-top:8px; }
+    .sheet-pill { min-height:25px;border:1px solid #dde4ee;border-radius:13px;background:#f8fafc;color:#536176;display:inline-flex;align-items:center;padding:4px 8px;font-size:10px;font-weight:800; }
+    .sheet-pill strong { margin-left:4px;color:var(--ink); }
+    .action-btn:disabled { cursor:not-allowed;opacity:.65; }
+    .diagnostics { border:1px solid #edf0f4;border-radius:8px;overflow:hidden; }
+    .diagnostics-summary { width:100%;height:38px;border:0;background:#fff;color:#566176;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:11px;font-weight:800; }
+    .diagnostics-summary svg { width:16px;height:16px;transition:transform .18s; }
+    .diagnostics.open .diagnostics-summary svg { transform:rotate(180deg); }
+    .diagnostics-body { display:none;border-top:1px solid #edf0f4;background:#fff8f8;color:#963535;padding:8px 10px;font-size:11px;line-height:1.5;max-height:180px;overflow:auto; }
+    .diagnostics.open .diagnostics-body { display:block; }
     .card-actions { display:flex;gap:6px; }
     .action-btn { height:34px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#566176;padding:0 8px;display:flex;align-items:center;gap:5px;font-size:11px; }
     .action-btn svg { width:15px;height:15px; }
@@ -91,18 +108,34 @@
       showToast.timer = setTimeout(() => toast.classList.remove("visible"), 2200);
     }
 
+    function numericRange(sheet) {
+      const values = [sheet.start_plot, sheet.end_plot]
+        .map((value) => String(value ?? "").trim())
+        .filter((value) => /^\d+$/.test(value))
+        .map(Number);
+      if (!values.length) return null;
+      return { start: Math.min(...values), end: Math.max(...values) };
+    }
+
     function renderSheets(sheets) {
       const list = document.getElementById("sheetList");
       if (!sheets.length) {
         list.innerHTML = `<div class="empty"><strong>No sheets connected</strong>Add a Google Sheet to start inventory sync.</div>`;
         return;
       }
-      list.innerHTML = sheets.map((sheet, index) => `
+      list.innerHTML = sheets.map((sheet, index) => {
+        const range = numericRange(sheet);
+        const warningCount = sheet.error_message ? sheet.error_message.split(";").filter(Boolean).length : 0;
+        return `
         <article class="sheet-card" data-id="${sheet.id}">
           <header class="card-header">
             <div>
               <div class="sheet-name"><h2>${escapeHtml(sheet.sheet_label || `Sheet ${index + 1}`)}</h2><span class="badge ${escapeHtml(sheet.sync_status)}">${escapeHtml(sheet.sync_status)}</span></div>
               <div class="sheet-meta">Last synced: ${formatTime(sheet.last_synced_at)}${sheet.as_on_label ? ` · AS ON ${escapeHtml(sheet.as_on_label)}` : ""}</div>
+              <div class="sheet-pills">
+                ${range ? `<span class="sheet-pill">Starting <strong>${range.start}</strong></span><span class="sheet-pill">Ending <strong>${range.end}</strong></span>` : `<span class="sheet-pill">Starting <strong>—</strong></span><span class="sheet-pill">Ending <strong>—</strong></span>`}
+                ${sheet.reported_vacant_count != null ? `<span class="sheet-pill">Vacant <strong>${escapeHtml(sheet.reported_vacant_count)}</strong></span>` : ""}
+              </div>
             </div>
             <div class="card-actions">
               <button class="action-btn sync-btn" type="button"><i data-lucide="refresh-cw"></i><span>Sync Now</span></button>
@@ -112,10 +145,10 @@
           </header>
           <div class="card-body">
             <label class="field field-link"><span>G-link</span><input class="link-input" type="url" value="${escapeHtml(sheet.sheet_url)}" /></label>
-            <div class="error-note ${sheet.error_message ? "visible" : ""}">${escapeHtml(sheet.error_message || "")}</div>
+            ${sheet.error_message ? `<div class="diagnostics"><button class="diagnostics-summary" type="button"><span>Warnings / errors (${warningCount})</span><i data-lucide="chevron-down"></i></button><div class="diagnostics-body">${escapeHtml(sheet.error_message)}</div></div>` : ""}
           </div>
         </article>
-      `).join("");
+      `}).join("");
 
       lucide.createIcons();
       list.querySelectorAll(".sheet-card").forEach(card => {
@@ -123,6 +156,7 @@
         card.querySelector(".sync-btn").addEventListener("click", () => syncSheet(id));
         card.querySelector(".save-btn").addEventListener("click", () => saveSheet(id, card));
         card.querySelector(".delete-btn").addEventListener("click", () => deleteSheet(id));
+        card.querySelector(".diagnostics-summary")?.addEventListener("click", (event) => event.currentTarget.closest(".diagnostics").classList.toggle("open"));
       });
     }
 
@@ -152,18 +186,36 @@
     }
 
     async function saveSheet(id, card) {
+      const button = card.querySelector(".save-btn");
+      if (button.disabled) return;
+      button.disabled = true;
+      button.innerHTML = '<i data-lucide="check"></i><span>Saved</span>';
+      lucide.createIcons();
+
       const body = {
         project_phase:projectPhase,
         sheet_url:card.querySelector(".link-input").value
       };
+      button.innerHTML = '<i data-lucide="refresh-cw"></i><span>Syncing…</span>';
+      lucide.createIcons();
+
       const response = await fetch(`/api/sheets/${id}`, {
         method:"PUT",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify(body)
       });
       const result = await response.json();
-      if (!response.ok) { showToast(result.error || "Unable to save sheet"); return; }
+      if (!response.ok) {
+        button.disabled = false;
+        button.innerHTML = '<i data-lucide="save"></i><span>Save</span>';
+        lucide.createIcons();
+        showToast(result.error || "Unable to save sheet");
+        return;
+      }
       showToast("Sheet saved and synced");
+      button.disabled = false;
+      button.innerHTML = '<i data-lucide="save"></i><span>Save</span>';
+      lucide.createIcons();
       await loadSheets();
     }
 
@@ -186,6 +238,9 @@
     document.getElementById("addSheetBtn").addEventListener("click", addSheet);
     document.getElementById("backBtn").addEventListener("click", () => location.href = `/team?phase=${encodeURIComponent(projectPhase)}`);
     lucide.createIcons();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
     loadSheets();
   </script>
 </body>

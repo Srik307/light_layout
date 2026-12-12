@@ -1,0 +1,19 @@
+{
+  "name": "Park Town Layout",
+  "short_name": "Park Town",
+  "description": "Park Town plotted layout map",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#dfe4df",
+  "theme_color": "#1777e5",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

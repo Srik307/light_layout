@@ -1,0 +1,140 @@
+<!DOCTYPE>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1777e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="shortcut icon" type="image/png" href="/logo.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
+  <title>Park Town - Agent Team</title>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root { --ink:#172033; --muted:#738096; --line:#e5e9f0; --brand:#1777e5; }
+    * { box-sizing:border-box; } body { margin:0; min-height:100vh; font-family:Inter,"Segoe UI",sans-serif; color:var(--ink); background:#f4f6f9; }
+    button,input { font:inherit; } button { cursor:pointer; }
+    .hidden { display:none !important; }
+    .login { min-height:100vh; display:grid; place-items:center; padding:20px; }
+    .login-card { width:min(390px,100%); background:#fff; border:1px solid var(--line); border-radius:10px; padding:24px; box-shadow:0 16px 40px rgba(27,39,62,.12); }
+    .login-card h1 { margin:0 0 6px; font-size:20px; } .login-card p { margin:0 0 18px; color:var(--muted); font-size:13px; }
+    .field { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; } .field label { font-size:11px; font-weight:800; color:#647087; }
+    .field input { height:44px; border:1px solid #dae1ea; border-radius:7px; padding:0 11px; }
+    .primary { width:100%; height:44px; border:0; border-radius:7px; background:var(--brand); color:#fff; font-weight:800; }
+    .error { min-height:18px; color:#b83232; font-size:12px; }
+    .header { height:68px; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; padding:0 16px; }
+    .header h1 { margin:0; font-size:18px; } .header-actions { display:flex; gap:8px; }
+    .icon-btn { height:40px; min-width:40px; border:1px solid var(--line); border-radius:7px; background:#fff; display:grid; place-items:center; }
+    .icon-btn svg { width:18px; }
+    .add-btn { height:40px; border:0; border-radius:7px; background:var(--brand); color:#fff; padding:0 12px; font-weight:800; }
+    .content { max-width:760px; margin:auto; padding:16px; }
+    .search { width:100%; height:44px; border:1px solid var(--line); border-radius:8px; background:#fff; padding:0 12px; margin-bottom:12px; }
+    .client-card { width:100%; min-height:68px; border:1px solid var(--line); border-radius:8px; background:#fff; display:flex; justify-content:space-between; align-items:center; padding:12px; margin-bottom:8px; text-align:left; }
+    .client-card strong { display:block; } .client-card span { color:var(--muted); font-size:11px; }
+    .detail { background:#fff; border:1px solid var(--line); border-radius:9px; padding:16px; }
+    .detail-header { display:flex; align-items:center; gap:10px; margin-bottom:14px; } .detail-header h2 { margin:0; font-size:17px; }
+    .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .share-box { display:flex; gap:8px; } .share-box input { flex:1; }
+    .row-actions { display:flex; gap:8px; margin-top:10px; } .secondary { height:40px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 10px; }
+    .danger { color:#b83232; } .wishlist { margin-top:18px; } .wishlist h3 { margin:0 0 8px; font-size:14px; }
+    .plot-card { border:1px solid var(--line); border-radius:8px; padding:10px; display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+    .plot-card strong { display:block; } .plot-card span { color:var(--muted); font-size:11px; }
+    .empty { text-align:center; color:var(--muted); padding:32px 10px; }
+    dialog { border:0; border-radius:10px; width:min(420px,calc(100vw - 28px)); box-shadow:0 18px 50px rgba(20,30,48,.28); } dialog::backdrop { background:rgba(20,30,48,.42); }
+    .dialog-body { padding:18px; } .dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+    .toast { position:fixed; z-index:100; left:50%; bottom:20px; transform:translate(-50%,12px); background:#172033; color:#fff; border-radius:7px; padding:10px 12px; opacity:0; transition:.2s; }
+    .toast.visible { opacity:1; transform:translate(-50%,0); }
+    @media(max-width:620px){ .form-grid { grid-template-columns:1fr; } .share-box { flex-direction:column; } }
+  </style>
+</head>
+<body>
+  <section id="loginView" class="login">
+    <form id="loginForm" class="login-card">
+      <h1>Agent login</h1><p>Sign in to manage your clients.</p>
+      <div class="field"><label>Username</label><input id="username" autocomplete="username" required /></div>
+      <div class="field"><label>Password</label><input id="password" type="password" autocomplete="current-password" required /></div>
+      <div id="loginError" class="error"></div>
+      <button class="primary" type="submit">Login</button>
+    </form>
+  </section>
+
+  <section id="teamView" class="hidden">
+    <header class="header">
+      <h1 id="pageTitle">Your Clients</h1>
+      <div class="header-actions"><button id="backBtn" class="icon-btn hidden" title="Back"><i data-lucide="arrow-left"></i></button><button id="homeBtn" class="icon-btn" title="Agent map"><i data-lucide="map"></i></button><button id="addClientBtn" class="add-btn">Add</button><button id="logoutBtn" class="icon-btn" title="Logout"><i data-lucide="log-out"></i></button></div>
+    </header>
+    <main class="content">
+      <section id="clientsView">
+        <input id="clientSearch" class="search" placeholder="Search client name..." />
+        <div id="clientList"></div>
+      </section>
+      <section id="detailsView" class="hidden"><div id="clientDetails" class="detail"></div></section>
+    </main>
+  </section>
+
+  <dialog id="addDialog"><form id="addForm" class="dialog-body">
+    <h2>Add client</h2>
+    <div class="field"><label>Client Name (Internal Reference)</label><input id="internalName" required /></div>
+    <div class="field"><label>Name Visible on Client Map</label><input id="displayName" required /></div>
+    <div id="addError" class="error"></div>
+    <div class="dialog-actions"><button id="cancelAdd" class="secondary" type="button">Cancel</button><button class="primary" style="width:auto;padding:0 14px" type="submit">Save</button></div>
+  </form></dialog>
+  <dialog id="removeDialog"><div class="dialog-body"><p>You are removing this plot from the wishlist of this client</p><div class="dialog-actions"><button id="cancelRemove" class="secondary">Cancel</button><button id="confirmRemove" class="secondary danger">Remove</button></div></div></dialog>
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const projectPhase = params.get("phase") || "ParkTown_phase_1";
+    let clients = [];
+    let activeClient = null;
+    let pendingRemovePlot = null;
+
+    function escapeHtml(value){ return String(value ?? "").replace(/[&<>'"]/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]); }
+    function showToast(message){ const toast=document.getElementById("toast"); toast.textContent=message; toast.classList.add("visible"); clearTimeout(showToast.timer); showToast.timer=setTimeout(()=>toast.classList.remove("visible"),2200); }
+    async function api(path, options={}){ const response=await fetch(path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}}); const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"Request failed"); return data; }
+
+    async function checkSession(){ try{ await api("/api/auth/me"); showTeam(); }catch{ showLogin(); } }
+    function showLogin(){ document.getElementById("loginView").classList.remove("hidden"); document.getElementById("teamView").classList.add("hidden"); }
+    async function showTeam(){ document.getElementById("loginView").classList.add("hidden"); document.getElementById("teamView").classList.remove("hidden"); await loadClients(); lucide.createIcons(); }
+
+    document.getElementById("loginForm").addEventListener("submit", async event=>{ event.preventDefault(); document.getElementById("loginError").textContent=""; try{ await api("/api/auth/login",{method:"POST",body:JSON.stringify({username:document.getElementById("username").value,password:document.getElementById("password").value})}); showTeam(); }catch(error){ document.getElementById("loginError").textContent=error.message; } });
+    document.getElementById("logoutBtn").addEventListener("click",async()=>{ await api("/api/auth/logout",{method:"POST",body:"{}"}); showLogin(); });
+    document.getElementById("homeBtn").addEventListener("click",()=>location.href=`/?phase=${encodeURIComponent(projectPhase)}`);
+
+    async function loadClients(){ const data=await api(`/api/clients?project_phase=${encodeURIComponent(projectPhase)}`); clients=data.clients||[]; renderClients(); }
+    function renderClients(){ const query=document.getElementById("clientSearch").value.trim().toLowerCase(); const list=document.getElementById("clientList"); const visible=clients.filter(client=>client.internal_name.toLowerCase().includes(query)||client.display_name.toLowerCase().includes(query)); list.innerHTML=visible.length?visible.map(client=>`<button class="client-card" data-id="${client.id}" type="button"><span><strong>${escapeHtml(client.internal_name)}</strong><span>${escapeHtml(client.display_name)} · ${escapeHtml(client.project_phase)}</span></span><i data-lucide="chevron-right"></i></button>`).join(""):'<div class="empty">No clients found</div>'; lucide.createIcons(); list.querySelectorAll(".client-card").forEach(card=>card.addEventListener("click",()=>openClient(card.dataset.id))); }
+    document.getElementById("clientSearch").addEventListener("input",renderClients);
+
+    async function openClient(clientId){ activeClient=await api(`/api/clients/${clientId}`).then(data=>data.client); document.getElementById("clientsView").classList.add("hidden"); document.getElementById("detailsView").classList.remove("hidden"); document.getElementById("backBtn").classList.remove("hidden"); document.getElementById("addClientBtn").classList.add("hidden"); document.getElementById("pageTitle").textContent="Client Details"; await renderDetails(); }
+
+    async function renderDetails(){ const wishlist=await api(`/api/clients/${activeClient.id}/wishlist`).then(data=>data.wishlist||[]); document.getElementById("clientDetails").innerHTML=`
+      <div class="detail-header"><h2>${escapeHtml(activeClient.internal_name)}</h2></div>
+      <div class="form-grid"><div class="field"><label>Client Name (Internal Reference)</label><input id="editInternal" value="${escapeHtml(activeClient.internal_name)}" /></div><div class="field"><label>Name Visible on Client Map</label><input id="editDisplay" value="${escapeHtml(activeClient.display_name)}" /></div></div>
+      <div class="field"><label>Shared Link</label><div class="share-box"><input id="shareUrl" readonly value="${escapeHtml(location.origin+activeClient.share_url)}" /><button id="copyLink" class="secondary">Copy Link</button></div></div>
+      <div class="row-actions"><button id="saveClient" class="primary" style="width:auto;padding:0 12px">Save</button><button id="toggleLink" class="secondary">${activeClient.is_link_active?"Disable Link":"Enable Link"}</button><button id="deleteClient" class="secondary danger">Delete Client</button></div>
+      <section class="wishlist"><h3>Wishlist Plots</h3>${wishlist.length?wishlist.map(item=>`<div class="plot-card" data-plot="${escapeHtml(item.plot_no)}"><div><strong>Plot ${escapeHtml(item.plot_no)}</strong><span>Wishlisted by ${escapeHtml(item.added_by)}</span></div><div><button class="secondary" data-show="${escapeHtml(item.plot_no)}">Show in map</button><button class="secondary danger" data-remove="${escapeHtml(item.plot_no)}">Remove</button></div></div>`).join(""):'<div class="empty">No wishlisted plots</div>'}</section>`;
+      lucide.createIcons();
+      document.getElementById("copyLink").addEventListener("click",async()=>{await navigator.clipboard.writeText(document.getElementById("shareUrl").value);showToast("Link copied")});
+      document.getElementById("saveClient").addEventListener("click",async()=>{try{const data=await api(`/api/clients/${activeClient.id}`,{method:"PUT",body:JSON.stringify({internal_name:document.getElementById("editInternal").value,display_name:document.getElementById("editDisplay").value})});activeClient=data.client;await renderDetails();showToast("Client saved") }catch(error){showToast(error.message)}});
+      document.getElementById("toggleLink").addEventListener("click",async()=>{const data=await api(`/api/clients/${activeClient.id}/link`,{method:"POST",body:"{}"});activeClient=data.client;await renderDetails();showToast(activeClient.is_link_active?"Link enabled":"Link disabled")});
+      document.getElementById("deleteClient").addEventListener("click",async()=>{if(!confirm("Delete this client and all wishlisted plots?"))return;try{await api(`/api/clients/${activeClient.id}`,{method:"DELETE",body:"{}"});activeClient=null;pendingRemovePlot=null;document.getElementById("detailsView").classList.add("hidden");document.getElementById("clientsView").classList.remove("hidden");document.getElementById("backBtn").classList.add("hidden");document.getElementById("addClientBtn").classList.remove("hidden");document.getElementById("pageTitle").textContent="Your Clients";await loadClients();showToast("Client deleted") }catch(error){showToast(error.message)}});
+      document.querySelectorAll("[data-show]").forEach(button=>button.addEventListener("click",()=>location.href=`/?phase=${encodeURIComponent(activeClient.project_phase)}&wishlistClient=${encodeURIComponent(activeClient.id)}&plot=${encodeURIComponent(button.dataset.show)}`));
+      document.querySelectorAll("[data-remove]").forEach(button=>button.addEventListener("click",()=>{pendingRemovePlot=button.dataset.remove;document.getElementById("removeDialog").showModal()}));
+    }
+
+    document.getElementById("backBtn").addEventListener("click",()=>{activeClient=null;document.getElementById("detailsView").classList.add("hidden");document.getElementById("clientsView").classList.remove("hidden");document.getElementById("backBtn").classList.add("hidden");document.getElementById("addClientBtn").classList.remove("hidden");document.getElementById("pageTitle").textContent="Your Clients";loadClients();});
+    document.getElementById("addClientBtn").addEventListener("click",()=>document.getElementById("addDialog").showModal());
+    document.getElementById("cancelAdd").addEventListener("click",()=>document.getElementById("addDialog").close());
+    document.getElementById("cancelRemove").addEventListener("click",()=>document.getElementById("removeDialog").close());
+    document.getElementById("confirmRemove").addEventListener("click",async()=>{if(!activeClient||!pendingRemovePlot)return;try{await api(`/api/clients/${activeClient.id}/wishlist/${encodeURIComponent(pendingRemovePlot)}`,{method:"DELETE",body:"{}"});document.getElementById("removeDialog").close();pendingRemovePlot=null;await renderDetails();showToast("Plot removed from wishlist") }catch(error){showToast(error.message)}});
+    document.getElementById("addForm").addEventListener("submit",async event=>{event.preventDefault();document.getElementById("addError").textContent="";try{await api("/api/clients",{method:"POST",body:JSON.stringify({internal_name:document.getElementById("internalName").value,display_name:document.getElementById("displayName").value,project_phase:projectPhase})});document.getElementById("addDialog").close();document.getElementById("clientSearch").value="";await loadClients();showToast("Client created") }catch(error){document.getElementById("addError").textContent=error.message}});
+
+    lucide.createIcons();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    checkSession();
+  </script>
+</body>
+</html>
