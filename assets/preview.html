@@ -342,6 +342,10 @@
       navTarget: null,
       navRoute: null,
       navRouteAnchor: null,
+      voiceEnabled: true,
+      voiceLastKey: null,
+      voiceLastSpokenAt: 0,
+      voiceUtterance: null,
       roadGraph: null,
       layoutBoundsCache: null,
       followingGps: false,
@@ -599,6 +603,8 @@
         map.removeLayer(state.navigationLayer);
         state.navigationLayer = null;
       }
+      state.navRoute = null;
+      state.navRouteAnchor = null;
 
       if (!fromList) {
         const card = document.querySelector(`.plot-card[data-key="${encodeURIComponent(key)}"]`);
@@ -1010,6 +1016,91 @@
       return `Continue ${direction}`;
     }
 
+    function routeBearing(from, to) {
+      if (!from || !to) return null;
+      return (Math.atan2(
+        Math.sin((to[1] - from[1]) * Math.PI / 180) * Math.cos(to[0] * Math.PI / 180),
+        Math.cos(from[0] * Math.PI / 180) * Math.sin(to[0] * Math.PI / 180) -
+        Math.sin(from[0] * Math.PI / 180) * Math.cos(to[0] * Math.PI / 180) * Math.cos((to[1] - from[1]) * Math.PI / 180)
+      ) * 180 / Math.PI + 360) % 360;
+    }
+
+    function normalizedAngleDifference(incomingBearing, outgoingBearing) {
+      if (!Number.isFinite(incomingBearing) || !Number.isFinite(outgoingBearing)) return 0;
+      return ((outgoingBearing - incomingBearing + 540) % 360) - 180;
+    }
+
+    function findUpcomingTurn(path) {
+      if (!path || path.length < 4) return null;
+      for (let index = 2; index < path.length - 2; index++) {
+        const incoming = routeBearing(path[index - 2], path[index]);
+        const outgoing = routeBearing(path[index], path[index + 2]);
+        const angle = normalizedAngleDifference(incoming, outgoing);
+        if (Math.abs(angle) < 35) continue;
+
+        let distanceMeters = 0;
+        for (let segment = 0; segment < index; segment++) {
+          distanceMeters += haversineMeters(path[segment][0], path[segment][1], path[segment + 1][0], path[segment + 1][1]);
+        }
+        if (distanceMeters < 2) continue;
+        return { distanceMeters, direction: angle > 0 ? "right" : "left", index };
+      }
+      return null;
+    }
+
+    function speakNavigation(message) {
+      if (!state.voiceEnabled || !("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(message);
+      const voices = window.speechSynthesis.getVoices();
+      utterance.voice = voices.find((voice) => /^en-IN$/i.test(voice.lang))
+        || voices.find((voice) => /^en/i.test(voice.lang))
+        || null;
+      utterance.lang = utterance.voice?.lang || "en-IN";
+      utterance.rate = 0.92;
+      utterance.pitch = 1;
+      state.voiceUtterance = utterance;
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function announceNavigation(path, remainingMeters, targetDistance) {
+      if (!state.navActive || !state.voiceEnabled) return;
+      const now = Date.now();
+      if (now - state.voiceLastSpokenAt < 8000) return;
+
+      let key;
+      let message;
+      if (targetDistance <= 10) {
+        key = "arrived";
+        message = `You have arrived at Plot ${state.navTarget?.plotNo || "the destination"}`;
+      } else {
+        const turn = findUpcomingTurn(path);
+        if (turn) {
+          if (turn.distanceMeters <= 12) {
+            key = `turn-${turn.index}-immediate-${turn.direction}`;
+            message = `Take the immediate ${turn.direction}`;
+          } else if (turn.distanceMeters <= 45) {
+            key = `turn-${turn.index}-near-${turn.direction}`;
+            message = `Take a ${turn.direction} in about 40 meters`;
+          } else if (turn.distanceMeters <= 110) {
+            key = `turn-${turn.index}-hundred-${turn.direction}`;
+            message = `Take a ${turn.direction} in about 100 meters`;
+          } else {
+            key = `straight-${Math.floor(remainingMeters / 100)}-${turn.direction}`;
+            message = "Walk straight";
+          }
+        } else {
+          key = `straight-${Math.floor(remainingMeters / 100)}`;
+          message = remainingMeters > 20 ? "Walk straight" : "Continue to the plot";
+        }
+      }
+
+      if (key === state.voiceLastKey) return;
+      state.voiceLastKey = key;
+      state.voiceLastSpokenAt = now;
+      speakNavigation(message);
+    }
+
     function updateNavigation() {
       if (!state.navActive || !state.gpsPosition || !state.navTarget) return;
       const record = state.navTarget;
@@ -1039,14 +1130,30 @@
       }
 
       document.getElementById("navRemaining").textContent = formatDistance(remainingMeters);
-      document.getElementById("navDistance").textContent = formatDistance(targetDistance);
       const path = state.navRoute;
       const first = path?.length > 1 ? path[1] : [record.cy, record.cx];
       const second = path?.length > 2 ? path[2] : null;
       const user = [state.gpsPosition.latitude, state.gpsPosition.longitude];
+      const upcomingTurn = findUpcomingTurn(path);
+      const turnIcon = document.getElementById("navTurnIcon");
+      const turnDistance = upcomingTurn
+        ? `${Math.max(1, Math.round(upcomingTurn.distanceMeters))} m`
+        : targetDistance <= 10 ? "0 m" : "—";
+      const turnDirection = upcomingTurn?.direction
+        ? upcomingTurn.direction
+        : targetDistance <= 10 ? "Arrive" : "Straight";
+      const iconName = upcomingTurn?.direction === "left"
+        ? "arrow-left"
+        : upcomingTurn?.direction === "right"
+          ? "arrow-right"
+          : "arrow-up";
+      turnIcon.innerHTML = `<i data-lucide="${iconName}"></i>`;
+      if (window.lucide) lucide.createIcons();
+      document.getElementById("navDistance").textContent = `${turnDirection.charAt(0).toUpperCase()}${turnDirection.slice(1)} · ${turnDistance}`;
       document.getElementById("navDirection").textContent = `${maneuverFor(user, first)} toward Plot ${record.plotNo}`;
       const thenText = second ? maneuverFor(first, second) : `Arrive at Plot ${record.plotNo}`;
       document.getElementById("navThenText").textContent = thenText;
+      announceNavigation(path, remainingMeters, targetDistance);
 
       if (targetDistance <= 10) {
         document.getElementById("navArrival").textContent = "Arrived at the plot";
@@ -1070,9 +1177,15 @@
     }
 
     function startNavigation(record) {
+      if (state.navTarget?.key !== record.key) {
+        clearNavigationRoute();
+      }
       state.navActive = true;
       state.navTarget = record;
+      state.voiceLastKey = null;
+      state.voiceLastSpokenAt = 0;
       state.followingGps = true;
+      if (state.gpsWatchId == null) startGps();
       document.body.classList.add("nav-active");
       document.getElementById("navBanner").classList.add("visible");
       document.getElementById("navThen").classList.add("visible");
@@ -1084,13 +1197,29 @@
     function exitNavigation() {
       state.navActive = false;
       state.navTarget = null;
-      if (state.navigationLayer) map.removeLayer(state.navigationLayer);
-      state.navigationLayer = null;
+      state.voiceLastKey = null;
+      state.voiceLastSpokenAt = 0;
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      clearNavigationRoute();
+      document.getElementById("navDistance").textContent = "—";
+      document.getElementById("navDirection").textContent = "Select Navigate to plot";
+      document.getElementById("navRemaining").textContent = "—";
+      document.getElementById("navArrival").textContent = "On route";
+      document.getElementById("navTurnIcon").innerHTML = '<i data-lucide="navigation"></i>';
+      if (window.lucide) lucide.createIcons();
+      document.getElementById("navThenText").textContent = "—";
       document.body.classList.remove("nav-active");
       document.getElementById("navBanner").classList.remove("visible");
       document.getElementById("navThen").classList.remove("visible");
       document.getElementById("navSummary").classList.remove("visible");
       stopGps();
+    }
+
+    function clearNavigationRoute() {
+      if (state.navigationLayer) map.removeLayer(state.navigationLayer);
+      state.navigationLayer = null;
+      state.navRoute = null;
+      state.navRouteAnchor = null;
     }
 
     function parseCsv(text) {
