@@ -19,22 +19,13 @@ ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
 
 def create_app(test_config=None):
     app = Flask(__name__)
-    database_url = os.getenv("DATABASE_URL", f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}")
-    if database_url.startswith("postgres://"):
-        database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
-    elif database_url.startswith("postgresql://") and "+psycopg" not in database_url:
-        database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-
-    engine_options = {"connect_args": {"timeout": 30}} if database_url.startswith("sqlite") else {
-        "pool_pre_ping": True,
-        "pool_recycle": 280,
-    }
-
     app.config.from_mapping(
         SECRET_KEY=os.getenv("SECRET_KEY", "development-only-key"),
-        SQLALCHEMY_DATABASE_URI=database_url,
+        SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
-        SQLALCHEMY_ENGINE_OPTIONS=engine_options,
+        SQLALCHEMY_ENGINE_OPTIONS={
+            "connect_args": {"timeout": 30},
+        },
     )
 
     if test_config:

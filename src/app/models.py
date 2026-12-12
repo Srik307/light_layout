@@ -11,7 +11,7 @@ db = SQLAlchemy()
 class Agent(db.Model):
     __tablename__ = "agents"
 
-    id = db.Column(db.Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     name = db.Column(db.Text, nullable=False)
     username = db.Column(db.Text, nullable=False, unique=True, index=True)
     password_hash = db.Column(db.Text, nullable=False)
@@ -31,8 +31,8 @@ class Client(db.Model):
         UniqueConstraint("encrypted_token", name="uq_client_encrypted_token"),
     )
 
-    id = db.Column(db.Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
-    agent_id = db.Column(db.Uuid(as_uuid=False), db.ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    agent_id = db.Column(db.String(36), db.ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True)
     project_phase = db.Column(db.Text, nullable=False, index=True)
     internal_name = db.Column(db.Text, nullable=False)
     display_name = db.Column(db.Text, nullable=False)
@@ -68,8 +68,8 @@ class ClientWishlist(db.Model):
         UniqueConstraint("client_id", "project_phase", "plot_no", name="uq_wishlist_client_phase_plot"),
     )
 
-    id = db.Column(db.Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
-    client_id = db.Column(db.Uuid(as_uuid=False), db.ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    client_id = db.Column(db.String(36), db.ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
     project_phase = db.Column(db.Text, nullable=False, index=True)
     plot_no = db.Column(db.Text, nullable=False, index=True)
     added_by = db.Column(db.Text, nullable=False, default="client")
@@ -91,7 +91,7 @@ class ClientWishlist(db.Model):
 class ProjectSheet(db.Model):
     __tablename__ = "project_sheets"
 
-    id = db.Column(db.Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     project_phase = db.Column(db.Text, nullable=False, index=True)
     sheet_label = db.Column(db.Text, nullable=False)
     start_plot = db.Column(db.Text, nullable=False)
@@ -104,7 +104,7 @@ class ProjectSheet(db.Model):
     last_synced_at = db.Column(db.DateTime(timezone=True))
     sync_status = db.Column(db.Text, nullable=False, default="syncing")
     error_message = db.Column(db.Text)
-    created_by = db.Column(db.Uuid(as_uuid=False), db.ForeignKey("agents.id", ondelete="SET NULL"))
+    created_by = db.Column(db.String(36))
     created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     inventory = db.relationship("PlotInventory", back_populates="source_sheet", cascade="all, delete-orphan")
@@ -132,13 +132,13 @@ class PlotInventory(db.Model):
     __tablename__ = "plot_inventory"
     __table_args__ = (UniqueConstraint("project_phase", "plot_no", name="uq_plot_inventory_phase_plot"),)
 
-    id = db.Column(db.Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     project_phase = db.Column(db.Text, nullable=False, index=True)
     plot_no = db.Column(db.Text, nullable=False, index=True)
     sqft = db.Column(db.Numeric(12, 2))
     facing = db.Column(db.Text)
     status = db.Column(db.Text, nullable=False, default="Available")
-    source_sheet_id = db.Column(db.Uuid(as_uuid=False), db.ForeignKey("project_sheets.id", ondelete="CASCADE"), nullable=False)
+    source_sheet_id = db.Column(db.String(36), db.ForeignKey("project_sheets.id", ondelete="CASCADE"), nullable=False)
     updated_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     source_sheet = db.relationship("ProjectSheet", back_populates="inventory")

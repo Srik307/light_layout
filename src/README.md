@@ -17,12 +17,12 @@ By default, the server uses SQLite at `parktown.db`. Set `DATABASE_URL` to a Sup
 Example Supabase:
 
 ```env
-DATABASE_URL=postgresql+psycopg://postgres:<password>@db.oajzhzlienxssplntktt.supabase.co:5432/postgres
+DATABASE_URL=postgresql+psycopg://postgres:<password>@<host>:5432/postgres
 SYNC_INTERVAL_SECONDS=45
 SECRET_KEY=<random-secret>
 ```
 
-Apply the SQL migration with `npx supabase db push` after linking project `oajzhzlienxssplntktt`, or execute `migrations/001_initial_schema.sql` in the Supabase SQL editor.
+The SQL migration in `migrations/001_initial_schema.sql` is also available for direct PostgreSQL/Supabase setup.
 
 ## API
 
