@@ -1,31 +1,46 @@
+import json
 import os
 import re
 import secrets
 
+from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
 from flask import Flask, send_from_directory
 from flask_cors import CORS
-from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import event
+from werkzeug.security import generate_password_hash
 
 from .models import db
 
 load_dotenv()
 
-
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
 
 
+
 def create_app(test_config=None):
     app = Flask(__name__)
+
+    database_url = os.getenv(
+        "DATABASE_URL",
+        f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}",
+    )
+    if database_url.startswith("postgres://"):
+        database_url = database_url.replace("postgres://", "postgresql://", 1)
+
+    is_sqlite = database_url.startswith("sqlite")
+    engine_options = (
+        {"connect_args": {"timeout": 30}}
+        if is_sqlite
+        else {"pool_pre_ping": True, "pool_recycle": 300}
+    )
+
     app.config.from_mapping(
         SECRET_KEY=os.getenv("SECRET_KEY", "development-only-key"),
-        SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}"),
+        SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
-        SQLALCHEMY_ENGINE_OPTIONS={
-            "connect_args": {"timeout": 30},
-        },
+        SQLALCHEMY_ENGINE_OPTIONS=engine_options,
     )
 
     if test_config:
@@ -46,6 +61,7 @@ def create_app(test_config=None):
                 cursor.close()
 
     from .routes import api
+
     app.register_blueprint(api)
 
     @app.route("/")
@@ -71,13 +87,11 @@ def create_app(test_config=None):
     with app.app_context():
         db.create_all()
 
-        from .models import Agent
-        from werkzeug.security import generate_password_hash
+        from .models import Agent, Client
 
         preset_accounts = os.getenv("AGENT_ACCOUNTS")
         if preset_accounts:
             try:
-                import json
                 accounts = json.loads(preset_accounts)
             except json.JSONDecodeError:
                 accounts = []
@@ -91,19 +105,23 @@ def create_app(test_config=None):
             existing = Agent.query.filter_by(username=username).first()
             if existing:
                 continue
-            db.session.add(Agent(
-                name=str(account.get("name") or username).strip(),
-                username=username,
-                password_hash=generate_password_hash(str(account.get("password") or "")),
-                is_active=True,
-            ))
+            db.session.add(
+                Agent(
+                    name=str(account.get("name") or username).strip(),
+                    username=username,
+                    password_hash=generate_password_hash(str(account.get("password") or "")),
+                    is_active=True,
+                )
+            )
         db.session.commit()
-
-        from .models import Client
 
         for client in Client.query.all():
             legacy_token = len(client.encrypted_token or "") > 32
-            legacy_url = "/p/" in (client.share_url or "") and "?c=" in (client.share_url or "") and len((client.share_url or "").split("?c=", 1)[-1]) > 32
+            legacy_url = (
+                "/p/" in (client.share_url or "")
+                and "?c=" in (client.share_url or "")
+                and len((client.share_url or "").split("?c=", 1)[-1]) > 32
+            )
             if legacy_token or legacy_url:
                 while True:
                     short_token = secrets.token_urlsafe(12)
@@ -136,7 +154,12 @@ def create_app(test_config=None):
                         db.session.remove()
 
         scheduler = BackgroundScheduler()
-        scheduler.add_job(sync_all_project_sheets, "interval", seconds=interval, id="park-town-sheet-sync")
+        scheduler.add_job(
+            sync_all_project_sheets,
+            "interval",
+            seconds=interval,
+            id="park-town-sheet-sync",
+        )
         scheduler.start()
 
     return app
