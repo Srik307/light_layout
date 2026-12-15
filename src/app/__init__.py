@@ -28,7 +28,9 @@ def create_app(test_config=None):
         f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}",
     )
     if database_url.startswith("postgres://"):
-        database_url = database_url.replace("postgres://", "postgresql://", 1)
+        database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+    elif database_url.startswith("postgresql://"):
+        database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
     is_sqlite = database_url.startswith("sqlite")
     is_vercel = bool(os.getenv("VERCEL"))
@@ -36,6 +38,8 @@ def create_app(test_config=None):
         engine_options = {"connect_args": {"timeout": 30}}
     elif is_vercel:
         engine_options = {"poolclass": NullPool, "pool_pre_ping": True}
+        if ":6543/" in database_url:
+            engine_options["connect_args"] = {"prepare_threshold": None}
     else:
         engine_options = {"pool_pre_ping": True, "pool_recycle": 300}
 
