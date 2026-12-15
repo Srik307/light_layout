@@ -86,6 +86,8 @@
   <script>
     const params = new URLSearchParams(location.search);
     const projectPhase = params.get("phase") || "ParkTown_phase_1";
+    const rawNext = params.get("next") || "";
+    const nextPath = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
     let clients = [];
     let activeClient = null;
     let pendingRemovePlot = null;
@@ -98,7 +100,7 @@
     function showLogin(){ document.getElementById("loginView").classList.remove("hidden"); document.getElementById("teamView").classList.add("hidden"); }
     async function showTeam(){ document.getElementById("loginView").classList.add("hidden"); document.getElementById("teamView").classList.remove("hidden"); await loadClients(); lucide.createIcons(); }
 
-    document.getElementById("loginForm").addEventListener("submit", async event=>{ event.preventDefault(); document.getElementById("loginError").textContent=""; try{ await api("/api/auth/login",{method:"POST",body:JSON.stringify({username:document.getElementById("username").value,password:document.getElementById("password").value})}); showTeam(); }catch(error){ document.getElementById("loginError").textContent=error.message; } });
+    document.getElementById("loginForm").addEventListener("submit", async event=>{ event.preventDefault(); document.getElementById("loginError").textContent=""; try{ await api("/api/auth/login",{method:"POST",body:JSON.stringify({username:document.getElementById("username").value,password:document.getElementById("password").value})}); if(nextPath){ location.href=nextPath; return; } showTeam(); }catch(error){ document.getElementById("loginError").textContent=error.message; } });
     document.getElementById("logoutBtn").addEventListener("click",async()=>{ await api("/api/auth/logout",{method:"POST",body:"{}"}); showLogin(); });
     document.getElementById("homeBtn").addEventListener("click",()=>location.href=`/?phase=${encodeURIComponent(projectPhase)}`);
 

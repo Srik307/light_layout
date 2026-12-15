@@ -1,17 +1,20 @@
-import json
+import hmac
 import os
 import re
 import secrets
 import threading
+import time
+from datetime import datetime, timezone
 
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, jsonify, redirect, request, session
 from itsdangerous import BadSignature, URLSafeSerializer
 from sqlalchemy import func
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .models import db, ProjectSheet, PlotInventory, Agent, Client, ClientWishlist
+from .models import db, ProjectSheet, PlotInventory, Agent, Client, ClientWishlist, LayoutLayer
 from .sheet_parser import extract_sheet_url, fetch_sheet_csv, parse_sheet_csv
 from .split_geometry import apply_split_groups_to_geojson
+from .supabase_storage import download_geojson, upload_geojson
 
 
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -56,6 +59,19 @@ def require_agent():
     return agent, None
 
 
+def require_agent_or_cron():
+    agent = agent_from_session()
+    if agent:
+        return None
+    cron_secret = str(os.getenv("CRON_SECRET") or "").strip()
+    auth_header = str(request.headers.get("Authorization") or "")
+    if cron_secret and auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        if hmac.compare_digest(token, cron_secret):
+            return None
+    return (jsonify({"error": "Authentication required"}), 401)
+
+
 def public_client_from_token(token):
     client = Client.query.filter_by(encrypted_token=token).first()
     if not client:
@@ -74,21 +90,52 @@ def public_client_from_token(token):
     return client, None
 
 
-def project_root():
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+VALID_LAYER_NAMES = ("plots", "roads", "roads_surface")
+_PLOTS_AREA_CACHE = {}
 
 
-def geojson_plot_areas():
-    path = os.path.join(project_root(), "assets", "plots.geojson")
-    if not os.path.exists(path):
-        return {}
-    with open(path, "r", encoding="utf-8") as file:
-        payload = json.load(file)
+def get_layout_layer_row(project_phase, layer_name):
+    return LayoutLayer.query.filter_by(
+        project_phase=project_phase,
+        layer_name=layer_name,
+    ).first()
+
+
+def build_layer_response(project_phase, layer_name):
+    if layer_name not in VALID_LAYER_NAMES:
+        return jsonify({"error": "Layer not found"}), 404
+
+    row = get_layout_layer_row(project_phase, layer_name)
+    if not row or not row.public_url:
+        return jsonify({"error": f"Layer '{layer_name}' not found for phase '{project_phase}'"}), 404
+
+    return redirect(row.versioned_url(), code=307)
+
+
+def _extract_plot_areas(payload):
     return {
         str(feature.get("properties", {}).get("plot_no", "")).strip().upper(): feature.get("properties", {}).get("sqft")
-        for feature in payload.get("features", [])
+        for feature in (payload or {}).get("features", [])
         if feature.get("properties", {}).get("plot_no")
     }
+
+
+def geojson_plot_areas(project_phase="ParkTown_phase_1", plots_geojson=None, plots_row=None):
+    if plots_geojson is not None:
+        return _extract_plot_areas(plots_geojson)
+
+    row = plots_row or get_layout_layer_row(project_phase, "plots")
+    if not row:
+        return {}
+
+    cached = _PLOTS_AREA_CACHE.get(row.id)
+    if cached and cached["version"] == row.version:
+        return cached["areas"]
+
+    payload = download_geojson(row)
+    areas = _extract_plot_areas(payload)
+    _PLOTS_AREA_CACHE[row.id] = {"version": row.version, "areas": areas}
+    return areas
 
 
 def connected_sheets(project_phase):
@@ -98,6 +145,24 @@ def connected_sheets(project_phase):
 @api.get("/health")
 def health():
     return jsonify({"status": "ok"})
+
+
+@api.get("/layers")
+def list_layers():
+    project_phase = request.args.get("project_phase", "ParkTown_phase_1")
+    rows = LayoutLayer.query.filter_by(project_phase=project_phase).order_by(LayoutLayer.layer_name.asc()).all()
+    urls = {row.layer_name: row.versioned_url() for row in rows if row.public_url}
+    return jsonify({
+        "project_phase": project_phase,
+        "urls": urls,
+        "layers": [row.to_dict() for row in rows],
+    })
+
+
+@api.get("/layers/<layer_name>")
+def get_layer(layer_name):
+    project_phase = request.args.get("project_phase", "ParkTown_phase_1")
+    return build_layer_response(project_phase, layer_name)
 
 
 @api.post("/auth/login")
@@ -329,6 +394,9 @@ def get_shared_map(token):
 
 @api.get("/sheets")
 def list_sheets():
+    _, error = require_agent()
+    if error:
+        return error
     project_phase = request.args.get("project_phase", "ParkTown_phase_1")
     sheets = connected_sheets(project_phase)
     return jsonify({"project_phase": project_phase, "sheets": [sheet.to_dict() for sheet in sheets]})
@@ -336,6 +404,9 @@ def list_sheets():
 
 @api.post("/sheets")
 def create_sheet():
+    agent, error = require_agent()
+    if error:
+        return error
     body = request.get_json(silent=True) or {}
     project_phase = str(body.get("project_phase") or "ParkTown_phase_1").strip()
     sheet_label = str(body.get("sheet_label") or "Sheet").strip()
@@ -361,6 +432,7 @@ def create_sheet():
         spreadsheet_id=spreadsheet_id,
         gid=gid,
         sync_status="syncing",
+        created_by=agent.id,
     )
     db.session.add(sheet)
     db.session.commit()
@@ -382,6 +454,9 @@ def create_sheet():
 
 @api.put("/sheets/<sheet_id>")
 def update_sheet(sheet_id):
+    _, error = require_agent()
+    if error:
+        return error
     sheet = db.session.get(ProjectSheet, sheet_id)
     if not sheet:
         return jsonify({"error": "Sheet not found"}), 404
@@ -419,6 +494,9 @@ def update_sheet(sheet_id):
 
 @api.delete("/sheets/<sheet_id>")
 def delete_sheet(sheet_id):
+    _, error = require_agent()
+    if error:
+        return error
     sheet = db.session.get(ProjectSheet, sheet_id)
     if not sheet:
         return jsonify({"error": "Sheet not found"}), 404
@@ -429,6 +507,9 @@ def delete_sheet(sheet_id):
 
 @api.post("/sheets/<sheet_id>/sync")
 def sync_sheet(sheet_id):
+    _, error = require_agent()
+    if error:
+        return error
     sheet = db.session.get(ProjectSheet, sheet_id)
     if not sheet:
         return jsonify({"error": "Sheet not found"}), 404
@@ -444,8 +525,11 @@ def sync_sheet(sheet_id):
         return jsonify({"error": "Sheet not found"}), 404
 
 
-@api.post("/sync")
+@api.route("/sync", methods=["GET", "POST"])
 def sync_all():
+    error = require_agent_or_cron()
+    if error:
+        return error
     project_phase = request.args.get("project_phase") or (request.get_json(silent=True) or {}).get("project_phase")
     query = ProjectSheet.query
     if project_phase:
@@ -487,7 +571,6 @@ def _sync_one_sheet(sheet):
         parsed = parse_sheet_csv(text, None, None)
         sheet.sync_status = "syncing"
         sheet.error_message = None
-        fallbacks = geojson_plot_areas()
 
         sheet_numeric_plot_numbers = []
         for record in parsed["records"]:
@@ -543,6 +626,31 @@ def _sync_one_sheet(sheet):
                 duplicate_warnings.append(f"Duplicate plot {plot_no}; later sheet record took precedence")
             best_by_plot[plot_no] = (source_id, record)
 
+        needs_sqft_fallback = any(record["sqft"] is None for _, record in best_by_plot.values())
+        split_groups = parsed.get("split_groups") or {}
+        plots_row = get_layout_layer_row(sheet.project_phase, "plots") if (needs_sqft_fallback or split_groups) else None
+        plots_geojson = None
+        fallbacks = {}
+        pending_split_groups = {}
+
+        if plots_row:
+            cached = _PLOTS_AREA_CACHE.get(plots_row.id)
+            if cached and cached["version"] == plots_row.version:
+                fallbacks = cached["areas"]
+            else:
+                plots_geojson = download_geojson(plots_row)
+                fallbacks = _extract_plot_areas(plots_geojson)
+                _PLOTS_AREA_CACHE[plots_row.id] = {"version": plots_row.version, "areas": fallbacks}
+
+            known_plot_nos = set(fallbacks.keys())
+            pending_split_groups = {
+                base_key: records
+                for base_key, records in split_groups.items()
+                if any(normalize_plot(record.get("plot_no")) not in known_plot_nos for record in records)
+            }
+            if pending_split_groups and plots_geojson is None:
+                plots_geojson = download_geojson(plots_row)
+
         existing = PlotInventory.query.filter_by(project_phase=sheet.project_phase).all()
         existing_by_plot = {row.plot_no: row for row in existing}
 
@@ -568,14 +676,23 @@ def _sync_one_sheet(sheet):
             if plot_no not in best_by_plot:
                 db.session.delete(row)
 
-        if parsed.get("split_groups"):
-            plot_path = os.path.join(project_root(), "assets", "plots.geojson")
-            with open(plot_path, "r", encoding="utf-8") as plot_file:
-                plot_geojson = json.load(plot_file)
-            updated_geojson = apply_split_groups_to_geojson(plot_geojson, parsed["split_groups"])
-            if updated_geojson.get("features") != plot_geojson.get("features"):
-                with open(plot_path, "w", encoding="utf-8") as plot_file:
-                    json.dump(updated_geojson, plot_file, ensure_ascii=False, separators=(",", ":"))
+        if pending_split_groups and plots_row and plots_geojson:
+            updated_geojson = apply_split_groups_to_geojson(plots_geojson, pending_split_groups)
+            if updated_geojson.get("features") != plots_geojson.get("features"):
+                upload_meta = upload_geojson(
+                    sheet.project_phase,
+                    "plots",
+                    updated_geojson,
+                    bucket=plots_row.storage_bucket,
+                )
+                plots_row.public_url = upload_meta["public_url"]
+                plots_row.feature_count = upload_meta["feature_count"]
+                plots_row.version = str(time.time_ns())
+                plots_row.updated_at = datetime.now(timezone.utc)
+                _PLOTS_AREA_CACHE[plots_row.id] = {
+                    "version": plots_row.version,
+                    "areas": _extract_plot_areas(updated_geojson),
+                }
 
         sheet.as_on_label = parsed["as_on_label"]
         sheet.reported_vacant_count = parsed["reported_vacant_count"]

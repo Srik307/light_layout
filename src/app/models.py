@@ -154,3 +154,48 @@ class PlotInventory(db.Model):
             "source_sheet_id": self.source_sheet_id,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
+
+
+class LayoutLayer(db.Model):
+    __tablename__ = "layout_layers"
+    __table_args__ = (
+        UniqueConstraint("project_phase", "layer_name", name="uq_layout_layers_phase_name"),
+    )
+
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_phase = db.Column(db.Text, nullable=False, index=True)
+    layer_name = db.Column(db.Text, nullable=False, index=True)
+    storage_bucket = db.Column(db.Text, nullable=False)
+    storage_path = db.Column(db.Text, nullable=False)
+    public_url = db.Column(db.Text, nullable=False)
+    version = db.Column(db.Text, nullable=False, default="1")
+    feature_count = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    def versioned_url(self):
+        base = str(self.public_url or "").strip()
+        if not base:
+            return ""
+        if self.version:
+            separator = "&" if "?" in base else "?"
+            return f"{base}{separator}v={self.version}"
+        return base
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "project_phase": self.project_phase,
+            "layer_name": self.layer_name,
+            "storage_bucket": self.storage_bucket,
+            "storage_path": self.storage_path,
+            "public_url": self.public_url,
+            "url": self.versioned_url(),
+            "version": self.version,
+            "feature_count": self.feature_count,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+

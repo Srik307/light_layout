@@ -1,0 +1,13 @@
+.git
+.venv
+.env
+src/.env
+node_modules
+instance
+prd
+seed
+*.db
+**/__pycache__
+**/*.pyc
+src/test_*.py
+src/seed_*.py

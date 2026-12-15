@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.py" },
+    { "source": "/plots.geojson", "destination": "/api/index.py" },
+    { "source": "/roads.geojson", "destination": "/api/index.py" },
+    { "source": "/roads_surface.geojson", "destination": "/api/index.py" },
+    { "source": "/team", "destination": "/team.html" },
+    { "source": "/team/sheets", "destination": "/data-sheets.html" },
+    { "source": "/p/:phase", "destination": "/preview.html" },
+    { "source": "/", "destination": "/preview.html" }
+  ]
+}

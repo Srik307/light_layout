@@ -1,5 +1,44 @@
 create extension if not exists pgcrypto;
 
+create table if not exists agents (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  username text not null unique,
+  password_hash text not null,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists clients (
+  id uuid primary key default gen_random_uuid(),
+  agent_id uuid not null references agents(id) on delete cascade,
+  project_phase text not null,
+  internal_name text not null,
+  display_name text not null,
+  encrypted_token text not null unique,
+  share_url text not null,
+  is_link_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(agent_id, internal_name)
+);
+
+create index if not exists idx_clients_agent_id on clients(agent_id);
+create index if not exists idx_clients_phase on clients(project_phase);
+
+create table if not exists client_wishlists (
+  id uuid primary key default gen_random_uuid(),
+  client_id uuid not null references clients(id) on delete cascade,
+  project_phase text not null,
+  plot_no text not null,
+  added_by text not null default 'client',
+  created_at timestamptz not null default now(),
+  unique(client_id, project_phase, plot_no)
+);
+
+create index if not exists idx_client_wishlists_client on client_wishlists(client_id);
+create index if not exists idx_client_wishlists_phase on client_wishlists(project_phase);
+
 create table if not exists project_sheets (
   id uuid primary key default gen_random_uuid(),
   project_phase text not null,

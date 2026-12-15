@@ -160,9 +160,18 @@
       });
     }
 
+    function redirectToLogin() {
+      const next = `${location.pathname}${location.search}`;
+      location.href = `/team?phase=${encodeURIComponent(projectPhase)}&next=${encodeURIComponent(next)}`;
+    }
+
     async function loadSheets() {
       try {
         const response = await fetch(`/api/sheets?project_phase=${encodeURIComponent(projectPhase)}`);
+        if (response.status === 401) {
+          redirectToLogin();
+          return;
+        }
         const data = await response.json();
         renderSheets(data.sheets || []);
       } catch (error) {
@@ -176,6 +185,10 @@
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({project_phase:projectPhase,sheet_label:`Sheet ${document.querySelectorAll(".sheet-card").length + 1}`,sheet_url:""})
       });
+      if (response.status === 401) {
+        redirectToLogin();
+        return;
+      }
       if (response.status !== 201) {
         const result = await response.json();
         showToast(result.error || "Sheet could not be added");
@@ -204,6 +217,10 @@
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify(body)
       });
+      if (response.status === 401) {
+        redirectToLogin();
+        return;
+      }
       const result = await response.json();
       if (!response.ok) {
         button.disabled = false;
@@ -223,6 +240,10 @@
       const card = document.querySelector(`.sheet-card[data-id="${id}"]`);
       card?.querySelector(".badge")?.classList.replace("synced","syncing");
       const response = await fetch(`/api/sheets/${id}/sync`, {method:"POST"});
+      if (response.status === 401) {
+        redirectToLogin();
+        return;
+      }
       const result = await response.json();
       showToast(response.ok ? "Inventory synced" : (result.sync?.error || "Sync failed"));
       await loadSheets();
@@ -230,7 +251,11 @@
 
     async function deleteSheet(id) {
       if (!confirm("Delete this sheet connection?")) return;
-      await fetch(`/api/sheets/${id}`, {method:"DELETE"});
+      const response = await fetch(`/api/sheets/${id}`, {method:"DELETE"});
+      if (response.status === 401) {
+        redirectToLogin();
+        return;
+      }
       showToast("Sheet deleted");
       await loadSheets();
     }

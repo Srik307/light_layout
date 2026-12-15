@@ -5,7 +5,7 @@ from shapely.geometry import shape
 from app.split_geometry import apply_split_groups_to_geojson
 
 
-with open("../assets/plots.geojson", "r", encoding="utf-8") as plot_file:
+with open("../seed/plots.geojson", "r", encoding="utf-8") as plot_file:
     plots = json.load(plot_file)
 
 pairs = [

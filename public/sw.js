@@ -1,4 +1,4 @@
-const CACHE_NAME = "park-town-pwa-v3";
+const CACHE_NAME = "park-town-pwa-v4";
 const APP_SHELL = [
   "/",
   "/preview.html",
@@ -27,6 +27,14 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
+
+  if (url.pathname.startsWith("/api/layers/")) {
+    event.respondWith(fetch(event.request).catch(() => new Response(JSON.stringify({ error: "Offline" }), {
+      status: 503,
+      headers: { "Content-Type": "application/json" }
+    })));
+    return;
+  }
 
   if (url.pathname.startsWith("/api/")) {
     event.respondWith(fetch(event.request, { cache: "no-store" }).catch(() => new Response(JSON.stringify({ error: "Offline" }), {

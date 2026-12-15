@@ -171,6 +171,18 @@ def split_feature(feature, split_records):
     ]
 
 
+def _json_geometry(geometry):
+    def to_lists(obj):
+        if isinstance(obj, tuple):
+            return [to_lists(item) for item in obj]
+        if isinstance(obj, list):
+            return [to_lists(item) for item in obj]
+        return obj
+
+    mapped = mapping(geometry)
+    return {key: to_lists(value) for key, value in mapped.items()}
+
+
 def make_split_feature(feature, record, geometry):
     output = copy.deepcopy(feature)
     base = feature["properties"]
@@ -204,7 +216,7 @@ def make_split_feature(feature, record, geometry):
         properties["w"] = base.get("w")
 
     output["properties"] = properties
-    output["geometry"] = mapping(geometry)
+    output["geometry"] = _json_geometry(geometry)
     return output
 
 
@@ -259,7 +271,7 @@ def apply_split_groups_to_geojson(geojson, split_groups):
                 source_feature["properties"] = copy.deepcopy(existing_geometries[0]["properties"])
                 source_feature["properties"]["plot_no"] = base_key
                 source_feature["properties"]["sqft"] = sum(float(record.get("sqft") or 0) for record in records)
-                source_feature["geometry"] = mapping(union_geometry)
+                source_feature["geometry"] = _json_geometry(union_geometry)
 
         if source_feature:
             output.extend(split_feature(source_feature, records))

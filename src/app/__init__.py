@@ -3,19 +3,20 @@ import os
 import re
 import secrets
 
-from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
-from flask import Flask, send_from_directory
+from flask import Flask, request, send_from_directory
 from flask_cors import CORS
 from sqlalchemy import event
+from sqlalchemy.pool import NullPool
 from werkzeug.security import generate_password_hash
 
 from .models import db
 
+load_dotenv(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env")))
 load_dotenv()
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
+PUBLIC_DIR = os.path.join(PROJECT_ROOT, "public")
 
 
 
@@ -30,17 +31,22 @@ def create_app(test_config=None):
         database_url = database_url.replace("postgres://", "postgresql://", 1)
 
     is_sqlite = database_url.startswith("sqlite")
-    engine_options = (
-        {"connect_args": {"timeout": 30}}
-        if is_sqlite
-        else {"pool_pre_ping": True, "pool_recycle": 300}
-    )
+    is_vercel = bool(os.getenv("VERCEL"))
+    if is_sqlite:
+        engine_options = {"connect_args": {"timeout": 30}}
+    elif is_vercel:
+        engine_options = {"poolclass": NullPool, "pool_pre_ping": True}
+    else:
+        engine_options = {"pool_pre_ping": True, "pool_recycle": 300}
 
     app.config.from_mapping(
         SECRET_KEY=os.getenv("SECRET_KEY", "development-only-key"),
         SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SQLALCHEMY_ENGINE_OPTIONS=engine_options,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=is_vercel or os.getenv("FLASK_ENV") == "production",
     )
 
     if test_config:
@@ -60,80 +66,102 @@ def create_app(test_config=None):
                 cursor.execute("PRAGMA journal_mode=WAL")
                 cursor.close()
 
-    from .routes import api
+    from .routes import api, build_layer_response
 
     app.register_blueprint(api)
 
     @app.route("/")
     def agent_home():
-        return send_from_directory(ASSETS_DIR, "preview.html")
+        return send_from_directory(PUBLIC_DIR, "preview.html")
 
     @app.route("/team")
     def team_page():
-        return send_from_directory(ASSETS_DIR, "team.html")
+        return send_from_directory(PUBLIC_DIR, "team.html")
 
     @app.route("/p/<phase_slug>")
     def shared_map(phase_slug):
-        return send_from_directory(ASSETS_DIR, "preview.html")
+        return send_from_directory(PUBLIC_DIR, "preview.html")
 
     @app.route("/team/sheets")
     def data_sheets():
-        return send_from_directory(ASSETS_DIR, "data-sheets.html")
+        return send_from_directory(PUBLIC_DIR, "data-sheets.html")
+
+    @app.route("/plots.geojson")
+    def plots_geojson_alias():
+        return build_layer_response(request.args.get("phase", "ParkTown_phase_1"), "plots")
+
+    @app.route("/roads.geojson")
+    def roads_geojson_alias():
+        return build_layer_response(request.args.get("phase", "ParkTown_phase_1"), "roads")
+
+    @app.route("/roads_surface.geojson")
+    def roads_surface_geojson_alias():
+        return build_layer_response(request.args.get("phase", "ParkTown_phase_1"), "roads_surface")
 
     @app.route("/<path:filename>")
     def assets(filename):
-        return send_from_directory(ASSETS_DIR, filename)
+        return send_from_directory(PUBLIC_DIR, filename)
 
-    with app.app_context():
-        db.create_all()
+    run_startup_migrations = (not is_vercel) or os.getenv("RUN_STARTUP_MIGRATIONS") == "1"
+    if run_startup_migrations:
+        with app.app_context():
+            db.create_all()
 
-        from .models import Agent, Client
+            from .models import Agent, Client
 
-        preset_accounts = os.getenv("AGENT_ACCOUNTS")
-        if preset_accounts:
-            try:
-                accounts = json.loads(preset_accounts)
-            except json.JSONDecodeError:
-                accounts = []
-        else:
-            accounts = [{"name": "Kevin", "username": "kevin", "password": "kevin123"}]
+            preset_accounts = os.getenv("AGENT_ACCOUNTS")
+            if preset_accounts:
+                try:
+                    accounts = json.loads(preset_accounts)
+                except json.JSONDecodeError:
+                    accounts = []
+            else:
+                accounts = [{"name": "Kevin", "username": "kevin", "password": "kevin123"}]
 
-        for account in accounts:
-            username = str(account.get("username") or "").strip()
-            if not username:
-                continue
-            existing = Agent.query.filter_by(username=username).first()
-            if existing:
-                continue
-            db.session.add(
-                Agent(
-                    name=str(account.get("name") or username).strip(),
-                    username=username,
-                    password_hash=generate_password_hash(str(account.get("password") or "")),
-                    is_active=True,
+            for account in accounts:
+                username = str(account.get("username") or "").strip()
+                if not username:
+                    continue
+                existing = Agent.query.filter_by(username=username).first()
+                if existing:
+                    continue
+                db.session.add(
+                    Agent(
+                        name=str(account.get("name") or username).strip(),
+                        username=username,
+                        password_hash=generate_password_hash(str(account.get("password") or "")),
+                        is_active=True,
+                    )
                 )
-            )
-        db.session.commit()
+            db.session.commit()
 
-        for client in Client.query.all():
-            legacy_token = len(client.encrypted_token or "") > 32
-            legacy_url = (
-                "/p/" in (client.share_url or "")
-                and "?c=" in (client.share_url or "")
-                and len((client.share_url or "").split("?c=", 1)[-1]) > 32
-            )
-            if legacy_token or legacy_url:
-                while True:
-                    short_token = secrets.token_urlsafe(12)
-                    if not Client.query.filter_by(encrypted_token=short_token).first():
-                        break
-                client.encrypted_token = short_token
-                phase_slug = re.sub(r"[^a-z0-9]+", "-", client.project_phase.lower()).strip("-")
-                client.share_url = f"/p/{phase_slug}?c={short_token}"
-        db.session.commit()
+            for client in Client.query.all():
+                legacy_token = len(client.encrypted_token or "") > 32
+                legacy_url = (
+                    "/p/" in (client.share_url or "")
+                    and "?c=" in (client.share_url or "")
+                    and len((client.share_url or "").split("?c=", 1)[-1]) > 32
+                )
+                if legacy_token or legacy_url:
+                    while True:
+                        short_token = secrets.token_urlsafe(12)
+                        if not Client.query.filter_by(encrypted_token=short_token).first():
+                            break
+                    client.encrypted_token = short_token
+                    phase_slug = re.sub(r"[^a-z0-9]+", "-", client.project_phase.lower()).strip("-")
+                    client.share_url = f"/p/{phase_slug}?c={short_token}"
+            db.session.commit()
 
     scheduler_enabled = os.getenv("ENABLE_SHEET_SCHEDULER") == "1"
-    if scheduler_enabled and (os.getenv("WERKZEUG_RUN_MAIN") == "true" or not app.debug):
+    is_debug = app.debug or os.getenv("FLASK_DEBUG") == "1"
+    should_start_scheduler = (
+        scheduler_enabled
+        and not os.getenv("VERCEL")
+        and (os.getenv("WERKZEUG_RUN_MAIN") == "true" or not is_debug)
+    )
+    if should_start_scheduler:
+        from apscheduler.schedulers.background import BackgroundScheduler
+
         interval = int(os.getenv("SYNC_INTERVAL_SECONDS", "45"))
 
         def sync_all_project_sheets():
@@ -159,6 +187,9 @@ def create_app(test_config=None):
             "interval",
             seconds=interval,
             id="park-town-sheet-sync",
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=30,
         )
         scheduler.start()
 

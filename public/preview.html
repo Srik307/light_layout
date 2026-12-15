@@ -999,7 +999,7 @@
       if (!state.gpsMarkerIcon) {
         state.gpsMarkerIcon = L.divIcon({
           className: "",
-          html: `<img class="gps-marker-image" src="./nav-arrow.png" alt="" draggable="false" />`,
+          html: `<img class="gps-marker-image" src="/nav-arrow.png" alt="" draggable="false" />`,
           iconSize: [44, 44],
           iconAnchor: [22, 22]
         });
@@ -1504,11 +1504,24 @@
 
     async function init() {
       await configureWishlistMode();
+      const phaseQuery = `project_phase=${encodeURIComponent(state.activeProjectPhase || "ParkTown_phase_1")}`;
+      const layersResponse = await fetch(`/api/layers?${phaseQuery}`, { cache: "no-store" });
+      if (!layersResponse.ok) {
+        throw new Error("Failed to load layout layer directory");
+      }
+      const layersPayload = await layersResponse.json();
+      const urls = layersPayload.urls || {};
+      const surfaceUrl = urls.roads_surface || `/api/layers/roads_surface?${phaseQuery}`;
+      const roadsUrl = urls.roads || `/api/layers/roads?${phaseQuery}`;
+      const plotsUrl = urls.plots || `/api/layers/plots?${phaseQuery}`;
       const [surfaceResponse, navigationResponse, plotsResponse] = await Promise.all([
-        fetch("/roads_surface.geojson"),
-        fetch("/roads.geojson"),
-        fetch("/plots.geojson")
+        fetch(surfaceUrl),
+        fetch(roadsUrl),
+        fetch(plotsUrl)
       ]);
+      if (!surfaceResponse.ok || !navigationResponse.ok || !plotsResponse.ok) {
+        throw new Error("Failed to load layout geometry from storage");
+      }
       state.roadSurfaceGeoJson = await surfaceResponse.json();
       state.navigationRoadsGeoJson = await navigationResponse.json();
       state.plotsGeoJson = await plotsResponse.json();
