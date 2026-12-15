@@ -3,4 +3,4 @@
 __pycache__/
 *.py[cod]
 parktown.db
-src/.env.example
+.env
