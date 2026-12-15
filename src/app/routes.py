@@ -13,7 +13,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .models import db, ProjectSheet, PlotInventory, Agent, Client, ClientWishlist, LayoutLayer
 from .sheet_parser import extract_sheet_url, fetch_sheet_csv, parse_sheet_csv
-from .split_geometry import apply_split_groups_to_geojson
 from .supabase_storage import download_geojson, upload_geojson
 
 
@@ -677,6 +676,8 @@ def _sync_one_sheet(sheet):
                 db.session.delete(row)
 
         if pending_split_groups and plots_row and plots_geojson:
+            from .split_geometry import apply_split_groups_to_geojson
+
             updated_geojson = apply_split_groups_to_geojson(plots_geojson, pending_split_groups)
             if updated_geojson.get("features") != plots_geojson.get("features"):
                 upload_meta = upload_geojson(
