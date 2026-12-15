@@ -139,7 +139,9 @@
     .plot-heart-btn svg { width: 16px; height: 16px; }
     .plot-heart-btn.active svg { fill: currentColor; }
     .missing-sheet-tag { display:inline-flex;align-items:center;min-height:20px;border-radius:10px;background:#fff1f1;color:#963535;padding:3px 7px;font-size:9px;font-weight:800;white-space:nowrap; }
-    .gps-marker-image { width: 44px; height: 44px; display: block; object-fit: contain; transform-origin: 22px 22px; }
+    .gps-marker-image { width: 44px; height: 44px; display: block; transform-origin: 22px 22px; pointer-events: none; }
+    #wishlistTopToggle { width: auto; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; }
+    #wishlistTopToggle.selected { border: 1px solid #d84c4c; background: #fff4f4; color: #b83232; }
 
     .profile-popover { position: fixed; z-index: 1100; right: 12px; top: 64px; width: 250px; background: #fff; border: 1px solid #e1e5ec; border-radius: 9px; box-shadow: 0 14px 34px rgba(27,39,62,.18); padding: 12px; display: none; }
     .profile-popover.visible { display: block; }
@@ -186,6 +188,20 @@
     .toast { position: fixed; z-index: 1500; left: 50%; top: 68px; transform: translate(-50%, -12px); background: #172033; color: #fff; border-radius: 7px; padding: 9px 12px; font-size: 12px; opacity: 0; pointer-events: none; transition: .2s; }
     .toast.visible { opacity: 1; transform: translate(-50%, 0); }
 
+    body.auth-checking, body.auth-locked { background: #f4f6f9; }
+    body.auth-checking > *:not(#toast) { visibility: hidden !important; pointer-events: none !important; }
+    body.auth-locked > *:not(#loginGate):not(#toast) { display: none !important; }
+    .login-gate { position: fixed; inset: 0; z-index: 2500; background: #f4f6f9; display: grid; place-items: center; padding: 20px; }
+    .login-gate.hidden { display: none !important; }
+    .login-card { width: min(390px, 100%); background: #fff; border: 1px solid #e5e9f0; border-radius: 10px; padding: 24px; box-shadow: 0 16px 40px rgba(27,39,62,.12); }
+    .login-card h1 { margin: 0 0 6px; font-size: 20px; }
+    .login-card p { margin: 0 0 18px; color: #738096; font-size: 13px; }
+    .login-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    .login-field label { font-size: 11px; font-weight: 800; color: #647087; }
+    .login-field input { height: 44px; border: 1px solid #dae1ea; border-radius: 7px; padding: 0 11px; }
+    .login-primary { width: 100%; height: 44px; border: 0; border-radius: 7px; background: var(--brand); color: #fff; font-weight: 800; }
+    .login-error { min-height: 18px; color: #b83232; font-size: 12px; margin-bottom: 6px; }
+
     @media (max-width: 760px) {
       .topbar { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px 44px; }
       .filter-pills { top: 108px; }
@@ -201,7 +217,17 @@
     }
   </style>
 </head>
-<body>
+<body class="auth-checking">
+  <section id="loginGate" class="login-gate hidden" aria-label="Agent login">
+    <form id="agentLoginForm" class="login-card">
+      <h1>Agent login</h1>
+      <p>Sign in to access Park Town workspace.</p>
+      <div class="login-field"><label for="loginUsername">Username</label><input id="loginUsername" autocomplete="username" required /></div>
+      <div class="login-field"><label for="loginPassword">Password</label><input id="loginPassword" type="password" autocomplete="current-password" required /></div>
+      <div id="agentLoginError" class="login-error"></div>
+      <button class="login-primary" type="submit">Login</button>
+    </form>
+  </section>
   <div id="map" aria-label="Park Town plotted layout map"></div>
 
   <header class="topbar">
@@ -228,7 +254,7 @@
     <div class="profile-menu">
       <button id="sheetsMenuBtn" type="button"><i data-lucide="table-2"></i><span>Sheets</span></button>
       <button id="clientsMenuBtn" type="button"><i data-lucide="users"></i><span>Clients</span></button>
-      <button type="button" disabled><i data-lucide="user-round-cog"></i><span>Accounts</span></button>
+      <button id="agentLogoutBtn" type="button"><i data-lucide="log-out"></i><span>Logout</span></button>
     </div>
     <div class="sync-row"><span id="syncStatus">Inventory ready</span><button id="syncBtn" type="button">Refresh</button></div>
   </div>
@@ -456,7 +482,7 @@
       if (!record) return { color: "#435169", weight: 1.1, fillColor: "#98a3b2", fillOpacity: 0.45 };
 
       if (state.sharedToken && record.notFoundInSheets) {
-        return { color: "#98a3af", weight: 0, fillColor: "#98a3af", fillOpacity: 0, interactive: false };
+        return { color: "#98a3af", weight: 0, fillColor: "#98a3af", fillOpacity: 0 };
       }
 
       const matches = recordMatchesFilters(record);
@@ -563,11 +589,12 @@
         renderer: L.canvas({ padding: 0.5 }),
         style: stylePlot,
         onEachFeature: (feature, layer) => {
-          if (state.sharedToken) {
-            const record = state.plotRecords.find((item) => item.key === normalizeKey(feature.properties?.plot_no));
-            if (record?.notFoundInSheets) return;
-          }
-          layer.on("click", () => selectPlot(normalizeKey(feature.properties?.plot_no)));
+          layer.on("click", () => {
+            const key = normalizeKey(feature.properties?.plot_no);
+            const record = state.plotRecords.find((item) => item.key === key);
+            if (state.sharedToken && record?.notFoundInSheets) return;
+            selectPlot(key);
+          });
         }
       }).addTo(map);
 
@@ -680,7 +707,10 @@
       const results = document.getElementById("searchResults");
       const q = normalizeKey(query);
       if (!q) { results.style.display = "none"; results.innerHTML = ""; return; }
-      const matches = state.plotRecords.filter((record) => normalizeKey(record.plotNo).includes(q)).slice(0, 8);
+      const matches = state.plotRecords
+        .filter((record) => !(state.sharedToken && record.notFoundInSheets))
+        .filter((record) => normalizeKey(record.plotNo).includes(q))
+        .slice(0, 8);
       results.innerHTML = matches.map((record) => `<button class="search-result" type="button" data-key="${encodeURIComponent(record.key)}"><strong>Plot ${escapeHtml(record.plotNo)}</strong><span>${formatNumber(record.sqft)} sq.ft · ${escapeHtml(getStatusInfo(record).label)}</span></button>`).join("");
       results.style.display = matches.length ? "block" : "none";
       results.querySelectorAll(".search-result").forEach((button) => {
@@ -985,7 +1015,7 @@
       }
 
       if (!state.gpsMarker) {
-        state.gpsMarker = L.marker(latLng, { icon: gpsMarkerIcon(), zIndexOffset: 1000 }).addTo(map);
+        state.gpsMarker = L.marker(latLng, { icon: gpsMarkerIcon(), interactive: false, zIndexOffset: 1000 }).addTo(map);
       } else {
         state.gpsMarker.setLatLng(latLng);
       }
@@ -999,7 +1029,11 @@
       if (!state.gpsMarkerIcon) {
         state.gpsMarkerIcon = L.divIcon({
           className: "",
-          html: `<img class="gps-marker-image" src="/nav-arrow.png" alt="" draggable="false" />`,
+          html: `<svg class="gps-marker-image" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+            <polygon points="32,32 10,2 54,2" fill="rgba(23,119,229,0.28)" />
+            <circle cx="32" cy="32" r="14" fill="#64b8ff" stroke="#ffffff" stroke-width="2.5" />
+            <polygon points="32,21 40,41 32,36 24,41" fill="#ff4d43" />
+          </svg>`,
           iconSize: [44, 44],
           iconAnchor: [22, 22]
         });
@@ -1053,7 +1087,7 @@
       let heading = null;
       if (typeof event.webkitCompassHeading === "number") heading = event.webkitCompassHeading;
       else if (typeof event.alpha === "number") heading = 360 - event.alpha;
-      if (heading == null) return;
+      if (!Number.isFinite(heading)) return;
       state.gpsHeading = state.debugProxyEnabled ? heading : smoothHeading(state.gpsHeading, heading);
       state.headingSource = typeof event.webkitCompassHeading === "number" ? "compass" : event.type === "deviceorientationabsolute" ? "absolute" : "deviceorientation";
       if (state.gpsMarker) applyGpsHeading();
@@ -1433,6 +1467,7 @@
             });
             const wishlistCountBadge = document.getElementById("wishlistCountBadge");
             if (wishlistCountBadge) wishlistCountBadge.textContent = String(state.wishlistKeys.size);
+            if (window.lucide) lucide.createIcons();
           }
         } catch (error) {
           showToast(error.message);
@@ -1552,7 +1587,9 @@
     document.getElementById("searchInput").addEventListener("input", (event) => showSearchSuggestions(event.target.value));
     document.getElementById("searchInput").addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
-      const exact = state.plotRecords.find((record) => normalizeKey(record.plotNo) === normalizeKey(event.currentTarget.value));
+      const exact = state.plotRecords
+        .filter((record) => !(state.sharedToken && record.notFoundInSheets))
+        .find((record) => normalizeKey(record.plotNo) === normalizeKey(event.currentTarget.value));
       if (exact) selectPlot(exact.key);
       document.getElementById("searchResults").style.display = "none";
     });
@@ -1567,7 +1604,7 @@
     });
 
     document.getElementById("locateBtn").addEventListener("click", () => {
-      if (!state.gpsPosition) startGps();
+      if (!state.gpsPosition || state.gpsWatchId == null) startGps();
       else {
         state.followingGps = true;
         map.panTo([state.gpsPosition.latitude, state.gpsPosition.longitude], { animate: true });
@@ -1807,10 +1844,102 @@
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
-    init().catch((error) => {
-      console.error("Layout startup failed", error?.stack || error);
-      showToast(`Unable to load layout: ${error.message}`);
+
+    function applyAuthenticatedAgent(agent) {
+      state.agent = agent || null;
+      const heading = document.querySelector("#profilePopover h3");
+      if (heading && agent?.name && !state.sharedToken) {
+        heading.textContent = agent.name;
+      }
+      document.body.classList.remove("auth-checking", "auth-locked");
+      document.getElementById("loginGate").classList.add("hidden");
+      if (window.map) map.invalidateSize({ pan: false });
+    }
+
+    function showAgentLoginGate() {
+      document.body.classList.remove("auth-checking");
+      document.body.classList.add("auth-locked");
+      document.getElementById("loginGate").classList.remove("hidden");
+    }
+
+    function startWorkspace() {
+      if (state.workspaceStarted) return;
+      state.workspaceStarted = true;
+      init().catch((error) => {
+        console.error("Layout startup failed", error?.stack || error);
+        showToast(`Unable to load layout: ${error.message}`);
+      });
+    }
+
+    async function ensureEntryAuth() {
+      if (state.sharedToken) {
+        document.body.classList.remove("auth-checking", "auth-locked");
+        document.getElementById("loginGate").classList.add("hidden");
+        if (window.map) map.invalidateSize({ pan: false });
+        startWorkspace();
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
+        if (response.ok) {
+          const data = await response.json().catch(() => ({}));
+          applyAuthenticatedAgent(data.agent);
+          startWorkspace();
+          return;
+        }
+        if (response.status === 401) {
+          showAgentLoginGate();
+          return;
+        }
+        showToast("Unable to verify session. Retrying...");
+      } catch (error) {
+        showToast("Network unavailable while checking session");
+      }
+      showAgentLoginGate();
+    }
+
+    document.getElementById("agentLoginForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const errorBox = document.getElementById("agentLoginError");
+      errorBox.textContent = "";
+      try {
+        const response = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: document.getElementById("loginUsername").value,
+            password: document.getElementById("loginPassword").value
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Invalid username or password");
+        if (state.workspaceStarted) {
+          location.reload();
+          return;
+        }
+        applyAuthenticatedAgent(data.agent);
+        startWorkspace();
+      } catch (error) {
+        errorBox.textContent = error.message;
+      }
     });
+
+    document.getElementById("agentLogoutBtn").addEventListener("click", async () => {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      }).catch(() => {});
+      document.getElementById("profilePopover").classList.remove("visible");
+      document.getElementById("loginPassword").value = "";
+      showAgentLoginGate();
+    });
+
+    ensureEntryAuth();
   </script>
 </body>
 </html>

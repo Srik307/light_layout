@@ -2,6 +2,7 @@ import json
 import os
 import re
 import secrets
+from datetime import timedelta
 
 from dotenv import load_dotenv
 from flask import Flask, request, send_from_directory
@@ -51,6 +52,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=is_vercel or os.getenv("FLASK_ENV") == "production",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
     )
 
     if test_config:

@@ -175,6 +175,7 @@ def agent_login():
         return jsonify({"error": "Invalid username or password"}), 401
 
     session.clear()
+    session.permanent = True
     session["agent_id"] = agent.id
     session["agent_name"] = agent.name
     session["agent_username"] = agent.username

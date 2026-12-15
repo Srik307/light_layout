@@ -167,7 +167,7 @@
 
     async function loadSheets() {
       try {
-        const response = await fetch(`/api/sheets?project_phase=${encodeURIComponent(projectPhase)}`);
+        const response = await fetch(`/api/sheets?project_phase=${encodeURIComponent(projectPhase)}`, { credentials: "same-origin", cache: "no-store" });
         if (response.status === 401) {
           redirectToLogin();
           return;

@@ -49,7 +49,7 @@
   </style>
 </head>
 <body>
-  <section id="loginView" class="login">
+  <section id="loginView" class="login hidden">
     <form id="loginForm" class="login-card">
       <h1>Agent login</h1><p>Sign in to manage your clients.</p>
       <div class="field"><label>Username</label><input id="username" autocomplete="username" required /></div>
@@ -94,11 +94,26 @@
 
     function escapeHtml(value){ return String(value ?? "").replace(/[&<>'"]/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]); }
     function showToast(message){ const toast=document.getElementById("toast"); toast.textContent=message; toast.classList.add("visible"); clearTimeout(showToast.timer); showToast.timer=setTimeout(()=>toast.classList.remove("visible"),2200); }
-    async function api(path, options={}){ const response=await fetch(path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}}); const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"Request failed"); return data; }
+    async function api(path, options={}){ const response=await fetch(path,{credentials:"same-origin",cache:"no-store",...options,headers:{"Content-Type":"application/json",...(options.headers||{})}}); const data=await response.json().catch(()=>({})); if(!response.ok){ const err=new Error(data.error||"Request failed"); err.status=response.status; throw err; } return data; }
 
-    async function checkSession(){ try{ await api("/api/auth/me"); showTeam(); }catch{ showLogin(); } }
+    async function checkSession(){
+      try{
+        await api("/api/auth/me");
+        await showTeam();
+      }catch(error){
+        if(error?.status===401){ showLogin(); return; }
+        showToast(error?.message||"Unable to verify session");
+      }
+    }
     function showLogin(){ document.getElementById("loginView").classList.remove("hidden"); document.getElementById("teamView").classList.add("hidden"); }
-    async function showTeam(){ document.getElementById("loginView").classList.add("hidden"); document.getElementById("teamView").classList.remove("hidden"); await loadClients(); lucide.createIcons(); }
+    async function showTeam(){
+      document.getElementById("loginView").classList.add("hidden");
+      document.getElementById("teamView").classList.remove("hidden");
+      await loadClients();
+      const initialClientId = new URLSearchParams(location.search).get("client");
+      if(initialClientId){ await openClient(initialClientId, false); }
+      lucide.createIcons();
+    }
 
     document.getElementById("loginForm").addEventListener("submit", async event=>{ event.preventDefault(); document.getElementById("loginError").textContent=""; try{ await api("/api/auth/login",{method:"POST",body:JSON.stringify({username:document.getElementById("username").value,password:document.getElementById("password").value})}); if(nextPath){ location.href=nextPath; return; } showTeam(); }catch(error){ document.getElementById("loginError").textContent=error.message; } });
     document.getElementById("logoutBtn").addEventListener("click",async()=>{ await api("/api/auth/logout",{method:"POST",body:"{}"}); showLogin(); });
@@ -108,7 +123,38 @@
     function renderClients(){ const query=document.getElementById("clientSearch").value.trim().toLowerCase(); const list=document.getElementById("clientList"); const visible=clients.filter(client=>client.internal_name.toLowerCase().includes(query)||client.display_name.toLowerCase().includes(query)); list.innerHTML=visible.length?visible.map(client=>`<button class="client-card" data-id="${client.id}" type="button"><span><strong>${escapeHtml(client.internal_name)}</strong><span>${escapeHtml(client.display_name)} · ${escapeHtml(client.project_phase)}</span></span><i data-lucide="chevron-right"></i></button>`).join(""):'<div class="empty">No clients found</div>'; lucide.createIcons(); list.querySelectorAll(".client-card").forEach(card=>card.addEventListener("click",()=>openClient(card.dataset.id))); }
     document.getElementById("clientSearch").addEventListener("input",renderClients);
 
-    async function openClient(clientId){ activeClient=await api(`/api/clients/${clientId}`).then(data=>data.client); document.getElementById("clientsView").classList.add("hidden"); document.getElementById("detailsView").classList.remove("hidden"); document.getElementById("backBtn").classList.remove("hidden"); document.getElementById("addClientBtn").classList.add("hidden"); document.getElementById("pageTitle").textContent="Client Details"; await renderDetails(); }
+    function showClientsList(updateHistory=false){
+      activeClient=null;
+      document.getElementById("detailsView").classList.add("hidden");
+      document.getElementById("clientsView").classList.remove("hidden");
+      document.getElementById("backBtn").classList.add("hidden");
+      document.getElementById("addClientBtn").classList.remove("hidden");
+      document.getElementById("pageTitle").textContent="Your Clients";
+      if(updateHistory){
+        const url=`/team?phase=${encodeURIComponent(projectPhase)}`;
+        history.pushState({ clientId: null }, "", url);
+      }
+      loadClients().catch(error=>{ if(error?.status===401) showLogin(); else showToast(error.message); });
+    }
+
+    async function openClient(clientId, pushHistory=true){
+      try{
+        activeClient=await api(`/api/clients/${encodeURIComponent(clientId)}`).then(data=>data.client);
+        document.getElementById("clientsView").classList.add("hidden");
+        document.getElementById("detailsView").classList.remove("hidden");
+        document.getElementById("backBtn").classList.remove("hidden");
+        document.getElementById("addClientBtn").classList.add("hidden");
+        document.getElementById("pageTitle").textContent="Client Details";
+        if(pushHistory){
+          const url=`/team?phase=${encodeURIComponent(projectPhase)}&client=${encodeURIComponent(clientId)}`;
+          history.pushState({ clientId }, "", url);
+        }
+        await renderDetails();
+      }catch(error){
+        if(error?.status===401) showLogin();
+        else showToast(error.message);
+      }
+    }
 
     async function renderDetails(){ const wishlist=await api(`/api/clients/${activeClient.id}/wishlist`).then(data=>data.wishlist||[]); document.getElementById("clientDetails").innerHTML=`
       <div class="detail-header"><h2>${escapeHtml(activeClient.internal_name)}</h2></div>
@@ -125,7 +171,18 @@
       document.querySelectorAll("[data-remove]").forEach(button=>button.addEventListener("click",()=>{pendingRemovePlot=button.dataset.remove;document.getElementById("removeDialog").showModal()}));
     }
 
-    document.getElementById("backBtn").addEventListener("click",()=>{activeClient=null;document.getElementById("detailsView").classList.add("hidden");document.getElementById("clientsView").classList.remove("hidden");document.getElementById("backBtn").classList.add("hidden");document.getElementById("addClientBtn").classList.remove("hidden");document.getElementById("pageTitle").textContent="Your Clients";loadClients();});
+    document.getElementById("backBtn").addEventListener("click",()=>{
+      if(history.state?.clientId){ history.back(); return; }
+      showClientsList(true);
+    });
+    window.addEventListener("popstate",()=>{
+      const clientId=new URLSearchParams(location.search).get("client");
+      if(clientId){ openClient(clientId, false); }
+      else { showClientsList(false); }
+    });
+    window.addEventListener("pageshow",(event)=>{
+      if(event.persisted){ checkSession(); }
+    });
     document.getElementById("addClientBtn").addEventListener("click",()=>document.getElementById("addDialog").showModal());
     document.getElementById("cancelAdd").addEventListener("click",()=>document.getElementById("addDialog").close());
     document.getElementById("cancelRemove").addEventListener("click",()=>document.getElementById("removeDialog").close());

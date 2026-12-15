@@ -1,4 +1,4 @@
-const CACHE_NAME = "park-town-pwa-v4";
+const CACHE_NAME = "park-town-pwa-v6";
 const APP_SHELL = [
   "/",
   "/preview.html",
