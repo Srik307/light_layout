@@ -5,7 +5,7 @@ src/.env
 node_modules
 instance
 prd
-seed
+/seed
 *.db
 **/__pycache__
 **/*.pyc
