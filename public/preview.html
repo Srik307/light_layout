@@ -12,6 +12,7 @@
   <link rel="apple-touch-icon" href="/logo.png" />
   <title>Park Town — Agent Map</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css" />
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
   <style>
     :root {
@@ -88,7 +89,7 @@
     .nav-summary-actions { display: flex; gap: 7px; }
     .nav-summary-actions button { height: 40px; border-radius: 7px; border: 1px solid #dce2ea; background: #fff; color: var(--ink); padding: 0 10px; font-weight: 800; }
     .nav-summary-actions .exit-nav { border: 0; background: #172033; color: #fff; }
-    .nav-active .topbar, .nav-active .map-tools, .nav-active .bottom-sheet, .nav-active .filter-pills { display: none; }
+    .nav-active .topbar, .nav-active .map-tools, .nav-active .bottom-sheet, .nav-active .filter-pills, .nav-active .bottom-left-tools { display: none; }
     .nav-active .nav-banner { left: 12px; right: 12px; top: max(12px, env(safe-area-inset-top)); bottom: auto; transform: none; max-width: none; }
 
     .site-dialog { width: min(390px, calc(100vw - 28px)); border: 0; border-radius: 10px; padding: 0; box-shadow: 0 18px 50px rgba(20,30,48,.28); }
@@ -187,6 +188,90 @@
 
     .toast { position: fixed; z-index: 1500; left: 50%; top: 68px; transform: translate(-50%, -12px); background: #172033; color: #fff; border-radius: 7px; padding: 9px 12px; font-size: 12px; opacity: 0; pointer-events: none; transition: .2s; }
     .toast.visible { opacity: 1; transform: translate(-50%, 0); }
+
+    .bottom-left-tools {
+      position: fixed; z-index: 800; left: 12px; bottom: calc(var(--sheet-height) + 22px);
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; transition: bottom .18s ease;
+    }
+    .view-360-btn, .calc-open-btn {
+      height: 42px; border: 0; border-radius: 999px; background: rgba(255,255,255,.97); color: var(--ink);
+      box-shadow: 0 8px 22px rgba(27,39,62,.16); display: inline-flex; align-items: center; gap: 7px;
+      padding: 0 14px; font-size: 13px; font-weight: 800; cursor: pointer; transition: transform .15s ease;
+    }
+    .view-360-btn:hover, .calc-open-btn:hover { transform: translateY(-1px); }
+    .view-360-btn svg, .calc-open-btn svg { width: 17px; height: 17px; color: var(--brand); }
+
+    .calc-backdrop { position: fixed; z-index: 1290; inset: 0; background: rgba(16,24,38,.42); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+    .calc-backdrop.visible { opacity: 1; pointer-events: auto; }
+    .calc-drawer {
+      position: fixed; z-index: 1300; left: 50%; bottom: 0; width: min(520px, 100vw); max-height: 88dvh;
+      background: #fff; color: var(--ink); border-radius: 14px 14px 0 0; box-shadow: 0 -14px 40px rgba(10,16,28,.24);
+      display: flex; flex-direction: column; overflow: hidden; transform: translate(-50%, 105%); transition: transform .22s ease;
+    }
+    .calc-drawer.visible { transform: translate(-50%, 0); }
+    .calc-header {
+      height: 54px; flex: 0 0 54px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; border-bottom: 1px solid #edf0f4;
+    }
+    .calc-title { display: flex; align-items: center; gap: 8px; }
+    .calc-title svg { width: 18px; height: 18px; color: var(--brand); }
+    .calc-title h2 { margin: 0; font-size: 15px; }
+    .calc-plot-tag { border-radius: 999px; background: #edf5ff; color: #1766b5; padding: 3px 8px; font-size: 11px; font-weight: 700; }
+    .calc-header-actions { display: flex; align-items: center; gap: 6px; }
+    .calc-reset-btn { height: 32px; border: 1px solid #dce2ea; border-radius: 7px; background: #fff; color: #4c5a70; padding: 0 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .calc-close-btn { width: 32px; height: 32px; border: 0; border-radius: 7px; background: #f3f5f8; color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+    .calc-body { flex: 1; overflow-y: auto; padding: 14px 16px 18px; display: grid; gap: 12px; }
+    .calc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .calc-field { display: flex; flex-direction: column; gap: 5px; }
+    .calc-field.full { grid-column: 1 / -1; }
+    .calc-field label { font-size: 11px; font-weight: 700; color: #566176; display: flex; justify-content: space-between; align-items: center; }
+    .calc-field input {
+      height: 40px; border: 1px solid #dce2ea; border-radius: 8px; padding: 0 11px;
+      font-size: 14px; font-weight: 700; color: var(--ink); background: #fff; width: 100%;
+    }
+    .calc-field input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(23,119,229,.12); }
+    .calc-reg-row { display: grid; grid-template-columns: 92px 1fr; gap: 8px; }
+    .calc-summary {
+      border-top: 1px solid #edf0f4; padding-top: 12px; display: grid; gap: 8px;
+    }
+    .calc-summary-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #4c5a70; }
+    .calc-summary-row strong { color: var(--ink); font-size: 14px; }
+    .calc-total-box {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #edf5ff; border: 1px solid #c5defa; border-radius: 10px; padding: 12px 14px;
+    }
+    .calc-total-box span { font-size: 12px; font-weight: 800; color: #1766b5; text-transform: uppercase; letter-spacing: .03em; }
+    .calc-total-box strong { font-size: 20px; font-weight: 800; color: #0f3f7a; }
+
+    .pano-backdrop { position: fixed; z-index: 1290; inset: 0; background: rgba(16,24,38,.45); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+    .pano-backdrop.visible { opacity: 1; pointer-events: auto; }
+    .pano-drawer {
+      position: fixed; z-index: 1300; left: 0; right: 0; bottom: 0; height: min(58vh, 520px);
+      background: #0f1726; color: #fff; border-radius: 14px 14px 0 0; box-shadow: 0 -14px 40px rgba(10,16,28,.35);
+      display: flex; flex-direction: column; overflow: hidden; transform: translateY(105%); transition: transform .24s ease, height .2s ease, border-radius .2s ease;
+    }
+    .pano-drawer.visible { transform: translateY(0); }
+    .pano-drawer.expanded { height: 100dvh; border-radius: 0; }
+    .pano-header {
+      height: 52px; flex: 0 0 52px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px; background: rgba(15,23,38,.96); border-bottom: 1px solid rgba(255,255,255,.1);
+    }
+    .pano-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; }
+    .pano-title svg { width: 17px; height: 17px; color: #5ca8ff; }
+    .pano-badge { border-radius: 999px; background: rgba(23,119,229,.22); color: #8ec3ff; padding: 3px 8px; font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+    .pano-actions { display: flex; align-items: center; gap: 6px; }
+    .pano-actions button {
+      width: 34px; height: 34px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px;
+      background: rgba(255,255,255,.06); color: #fff; display: grid; place-items: center; cursor: pointer;
+    }
+    .pano-actions button svg { width: 16px; height: 16px; }
+    .pano-stage { position: relative; flex: 1; min-height: 0; background: #090e17; }
+    #panorama360 { width: 100%; height: 100%; }
+    .pano-hint {
+      position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4;
+      background: rgba(15,23,38,.74); color: #e2e8f0; border: 1px solid rgba(255,255,255,.12);
+      border-radius: 999px; padding: 5px 12px; font-size: 11px; pointer-events: none; white-space: nowrap;
+    }
 
     body.auth-checking, body.auth-locked { background: #f4f6f9; }
     body.auth-checking > *:not(#toast) { visibility: hidden !important; pointer-events: none !important; }
@@ -326,10 +411,21 @@
   <aside class="map-tools" aria-label="Map actions">
     <div id="contextActions" class="context-actions">
       <button id="navigateBtn" class="icon-btn navigate" type="button" title="Navigate to selected plot" aria-label="Navigate to selected plot"><i data-lucide="navigation"></i></button>
-      <button id="sharePlotBtn" class="icon-btn" type="button" title="Share selected plot" aria-label="Share selected plot"><i data-lucide="send"></i></button>
+      <button id="sharePlotBtn" class="icon-btn" type="button" title="Share selected plot" aria-label="Share selected plot"><i data-lucide="share-2"></i></button>
     </div>
     <button id="locateBtn" class="icon-btn" type="button" title="Locate me" aria-label="Locate me"><i data-lucide="crosshair"></i></button>
   </aside>
+
+  <div class="bottom-left-tools">
+    <button id="view360Btn" class="view-360-btn" type="button" aria-label="Open 360 degree view">
+      <i data-lucide="orbit"></i>
+      <span>360° View</span>
+    </button>
+    <button id="calcBtn" class="calc-open-btn" type="button" aria-label="Open plot cost calculator">
+      <i data-lucide="calculator"></i>
+      <span>Calculator</span>
+    </button>
+  </div>
 
   <section class="bottom-sheet" aria-label="Active plots">
     <div class="sheet-grip"></div>
@@ -340,9 +436,87 @@
     <div id="plotList" class="plot-list"></div>
   </section>
 
+  <div id="panoBackdrop" class="pano-backdrop"></div>
+  <section id="panoDrawer" class="pano-drawer" aria-label="360 degree site view" aria-hidden="true">
+    <header class="pano-header">
+      <div class="pano-title">
+        <i data-lucide="orbit"></i>
+        <span>360° Site View</span>
+        <span class="pano-badge">Prototype</span>
+      </div>
+      <div class="pano-actions">
+        <button id="expandPanoBtn" type="button" title="Toggle full screen" aria-label="Toggle full screen"><i data-lucide="maximize-2"></i></button>
+        <button id="closePanoBtn" type="button" title="Close 360 view" aria-label="Close 360 view"><i data-lucide="x"></i></button>
+      </div>
+    </header>
+    <div class="pano-stage">
+      <div id="panorama360"></div>
+      <div class="pano-hint">Drag to look around · Pinch or scroll to zoom</div>
+    </div>
+  </section>
+
+  <div id="calcBackdrop" class="calc-backdrop"></div>
+  <section id="calcDrawer" class="calc-drawer" aria-label="Plot cost calculator" aria-hidden="true">
+    <header class="calc-header">
+      <div class="calc-title">
+        <i data-lucide="calculator"></i>
+        <h2>Plot Calculator</h2>
+        <span id="calcPlotTag" class="calc-plot-tag" style="display:none"></span>
+      </div>
+      <div class="calc-header-actions">
+        <button id="calcResetBtn" class="calc-reset-btn" type="button">Reset</button>
+        <button id="closeCalcBtn" class="calc-close-btn" type="button" aria-label="Close calculator"><i data-lucide="x"></i></button>
+      </div>
+    </header>
+    <div class="calc-body">
+      <div class="calc-grid">
+        <div class="calc-field">
+          <label for="calcArea">Area (sq.ft)</label>
+          <input id="calcArea" type="number" min="0" step="any" placeholder="Enter sq.ft" />
+        </div>
+        <div class="calc-field">
+          <label for="calcRate">Rate per sq.ft (₹)</label>
+          <input id="calcRate" type="number" min="0" step="any" placeholder="Enter rate" />
+        </div>
+        <div class="calc-field">
+          <label for="calcGuideline">Guideline (₹/sq.ft)</label>
+          <input id="calcGuideline" type="number" min="0" step="any" value="150" />
+        </div>
+        <div class="calc-field">
+          <label for="calcLandValue">Land Value (₹)</label>
+          <input id="calcLandValue" type="number" min="0" step="any" placeholder="Area × Rate" />
+        </div>
+        <div class="calc-field full">
+          <label for="calcRegistration"><span>Registration (₹)</span><span>Default 9% of Land Value</span></label>
+          <div class="calc-reg-row">
+            <input id="calcRegPct" type="number" min="0" step="any" value="9" aria-label="Registration percentage" title="Registration %" />
+            <input id="calcRegistration" type="number" min="0" step="any" value="0" aria-label="Registration amount" />
+          </div>
+        </div>
+        <div class="calc-field">
+          <label for="calcLegal">Legal &amp; Documentation (₹)</label>
+          <input id="calcLegal" type="number" min="0" step="any" value="20000" />
+        </div>
+        <div class="calc-field">
+          <label for="calcPatta">Patta (₹)</label>
+          <input id="calcPatta" type="number" min="0" step="any" value="15000" />
+        </div>
+      </div>
+      <div class="calc-summary">
+        <div class="calc-summary-row"><span>Land Value</span><strong id="calcSummaryLand">₹0</strong></div>
+        <div class="calc-summary-row"><span>Registration + Legal + Patta</span><strong id="calcSummaryCharges">₹35,000</strong></div>
+        <div class="calc-total-box">
+          <span>Final Total</span>
+          <strong id="calcFinalTotal">₹35,000</strong>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <div id="toast" class="toast" role="status"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"></script>
   <script>
     const normalizeKey = (value) => String(value ?? "").trim().toUpperCase();
     const formatNumber = (value) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
@@ -1837,7 +2011,184 @@
       if (!event.target.closest("#profileBtn") && !event.target.closest("#profilePopover")) document.getElementById("profilePopover").classList.remove("visible");
     });
 
+    function setupPano360Viewer() {
+      const openBtn = document.getElementById("view360Btn");
+      const backdrop = document.getElementById("panoBackdrop");
+      const drawer = document.getElementById("panoDrawer");
+      const closeBtn = document.getElementById("closePanoBtn");
+      const expandBtn = document.getElementById("expandPanoBtn");
+      let panoViewer = null;
+
+      function ensureViewer() {
+        if (panoViewer) {
+          setTimeout(() => panoViewer.resize?.(), 240);
+          return;
+        }
+        if (typeof pannellum === "undefined") {
+          showToast("360° viewer library failed to load");
+          return;
+        }
+        panoViewer = pannellum.viewer("panorama360", {
+          type: "equirectangular",
+          panorama: "/demo-360.jpg",
+          autoLoad: true,
+          autoRotate: -2,
+          compass: true,
+          showZoomCtrl: true,
+          showFullscreenCtrl: false,
+          hfov: 100,
+          minHfov: 50,
+          maxHfov: 120
+        });
+      }
+
+      function openPano() {
+        backdrop.classList.add("visible");
+        drawer.classList.add("visible");
+        drawer.setAttribute("aria-hidden", "false");
+        ensureViewer();
+      }
+
+      function closePano() {
+        backdrop.classList.remove("visible");
+        drawer.classList.remove("visible", "expanded");
+        drawer.setAttribute("aria-hidden", "true");
+        expandBtn.innerHTML = '<i data-lucide="maximize-2"></i>';
+        lucide.createIcons();
+      }
+
+      openBtn.addEventListener("click", openPano);
+      closeBtn.addEventListener("click", closePano);
+      backdrop.addEventListener("click", closePano);
+      expandBtn.addEventListener("click", () => {
+        const expanded = drawer.classList.toggle("expanded");
+        expandBtn.innerHTML = expanded ? '<i data-lucide="minimize-2"></i>' : '<i data-lucide="maximize-2"></i>';
+        lucide.createIcons();
+        setTimeout(() => panoViewer?.resize?.(), 220);
+      });
+      window.addEventListener("resize", () => {
+        if (drawer.classList.contains("visible")) panoViewer?.resize?.();
+      });
+    }
+
+    function setupCalculator() {
+      const openBtn = document.getElementById("calcBtn");
+      const backdrop = document.getElementById("calcBackdrop");
+      const drawer = document.getElementById("calcDrawer");
+      const closeBtn = document.getElementById("closeCalcBtn");
+      const resetBtn = document.getElementById("calcResetBtn");
+      const plotTag = document.getElementById("calcPlotTag");
+
+      const areaInput = document.getElementById("calcArea");
+      const rateInput = document.getElementById("calcRate");
+      const guidelineInput = document.getElementById("calcGuideline");
+      const landValueInput = document.getElementById("calcLandValue");
+      const regPctInput = document.getElementById("calcRegPct");
+      const regInput = document.getElementById("calcRegistration");
+      const legalInput = document.getElementById("calcLegal");
+      const pattaInput = document.getElementById("calcPatta");
+
+      const summaryLand = document.getElementById("calcSummaryLand");
+      const summaryCharges = document.getElementById("calcSummaryCharges");
+      const finalTotalEl = document.getElementById("calcFinalTotal");
+
+      const formatCurrency = (val) => `₹${Number(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+      const num = (el) => {
+        const parsed = parseFloat(el.value);
+        return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+      };
+
+      let manualLandValue = false;
+      let manualReg = false;
+
+      function recalculate() {
+        let landValue = num(landValueInput);
+        if (!manualLandValue) {
+          const area = parseFloat(areaInput.value);
+          const rate = parseFloat(rateInput.value);
+          if (Number.isFinite(area) && Number.isFinite(rate) && area >= 0 && rate >= 0) {
+            landValue = area * rate;
+            landValueInput.value = landValue ? String(Math.round(landValue * 100) / 100) : "0";
+          } else {
+            landValue = 0;
+            landValueInput.value = "";
+          }
+        }
+
+        let regAmount = num(regInput);
+        if (!manualReg) {
+          const pct = num(regPctInput);
+          regAmount = Math.round(landValue * (pct / 100));
+          regInput.value = String(regAmount);
+        }
+
+        const legal = num(legalInput);
+        const patta = num(pattaInput);
+        const extraCharges = regAmount + legal + patta;
+        const finalTotal = landValue + extraCharges;
+
+        summaryLand.textContent = formatCurrency(landValue);
+        summaryCharges.textContent = formatCurrency(extraCharges);
+        finalTotalEl.textContent = formatCurrency(finalTotal);
+      }
+
+      function resetDefaults() {
+        manualLandValue = false;
+        manualReg = false;
+        areaInput.value = "";
+        rateInput.value = "";
+        guidelineInput.value = "150";
+        landValueInput.value = "";
+        regPctInput.value = "9";
+        regInput.value = "0";
+        legalInput.value = "20000";
+        pattaInput.value = "15000";
+        recalculate();
+      }
+
+      function openCalc() {
+        const selectedRecord = state.selectedKey
+          ? state.plotRecords.find((item) => item.key === state.selectedKey)
+          : null;
+        if (selectedRecord) {
+          plotTag.textContent = `Plot ${selectedRecord.plot_no}`;
+          plotTag.style.display = "inline-block";
+          if (!areaInput.value && selectedRecord.sqft) {
+            areaInput.value = String(selectedRecord.sqft);
+          }
+        } else {
+          plotTag.style.display = "none";
+        }
+        recalculate();
+        backdrop.classList.add("visible");
+        drawer.classList.add("visible");
+        drawer.setAttribute("aria-hidden", "false");
+      }
+
+      function closeCalc() {
+        backdrop.classList.remove("visible");
+        drawer.classList.remove("visible");
+        drawer.setAttribute("aria-hidden", "true");
+      }
+
+      areaInput.addEventListener("input", () => { manualLandValue = false; recalculate(); });
+      rateInput.addEventListener("input", () => { manualLandValue = false; recalculate(); });
+      landValueInput.addEventListener("input", () => { manualLandValue = true; recalculate(); });
+      regPctInput.addEventListener("input", () => { manualReg = false; recalculate(); });
+      regInput.addEventListener("input", () => { manualReg = true; recalculate(); });
+      legalInput.addEventListener("input", recalculate);
+      pattaInput.addEventListener("input", recalculate);
+      guidelineInput.addEventListener("input", recalculate);
+
+      openBtn.addEventListener("click", openCalc);
+      closeBtn.addEventListener("click", closeCalc);
+      backdrop.addEventListener("click", closeCalc);
+      resetBtn.addEventListener("click", resetDefaults);
+    }
+
     setupBottomSheetResize();
+    setupPano360Viewer();
+    setupCalculator();
     map.on("zoomend", rebuildLabels);
     map.on("movestart", () => { if (state.followingGps) state.followingGps = false; });
     lucide.createIcons();
