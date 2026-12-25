@@ -62,7 +62,7 @@
   <section id="teamView" class="hidden">
     <header class="header">
       <h1 id="pageTitle">Your Clients</h1>
-      <div class="header-actions"><button id="backBtn" class="icon-btn hidden" title="Back"><i data-lucide="arrow-left"></i></button><button id="homeBtn" class="icon-btn" title="Agent map"><i data-lucide="map"></i></button><button id="addClientBtn" class="add-btn">Add</button><button id="logoutBtn" class="icon-btn" title="Logout"><i data-lucide="log-out"></i></button></div>
+      <div class="header-actions"><select id="siteSelect" aria-label="Select site" style="height:36px;border:1px solid #d5dce6;border-radius:8px;padding:0 8px;font-weight:700;background:#fff;color:#172033"><option value="ParkTown_phase_1">Park Town</option><option value="MotherGarden_phase_1">Mother Garden</option></select><button id="backBtn" class="icon-btn hidden" title="Back"><i data-lucide="arrow-left"></i></button><button id="homeBtn" class="icon-btn" title="Agent map"><i data-lucide="map"></i></button><button id="addClientBtn" class="add-btn">Add</button><button id="logoutBtn" class="icon-btn" title="Logout"><i data-lucide="log-out"></i></button></div>
     </header>
     <main class="content">
       <section id="clientsView">
@@ -86,6 +86,19 @@
   <script>
     const params = new URLSearchParams(location.search);
     const projectPhase = params.get("phase") || "ParkTown_phase_1";
+    const siteSelect = document.getElementById("siteSelect");
+    if (siteSelect) {
+      if (![...siteSelect.options].some(opt => opt.value === projectPhase)) {
+        const opt = document.createElement("option");
+        opt.value = projectPhase;
+        opt.textContent = projectPhase;
+        siteSelect.appendChild(opt);
+      }
+      siteSelect.value = projectPhase;
+      siteSelect.addEventListener("change", () => {
+        location.href = `/team?phase=${encodeURIComponent(siteSelect.value)}`;
+      });
+    }
     const rawNext = params.get("next") || "";
     const nextPath = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
     let clients = [];

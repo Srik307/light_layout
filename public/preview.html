@@ -186,6 +186,9 @@
     .profile-popover { position: fixed; z-index: 1100; right: 12px; top: 64px; width: 250px; background: #fff; border: 1px solid #e1e5ec; border-radius: 9px; box-shadow: 0 14px 34px rgba(27,39,62,.18); padding: 12px; display: none; }
     .profile-popover.visible { display: block; }
     .profile-popover h3 { margin: 0 0 8px; font-size: 14px; }
+    .site-switch-row { display: grid; gap: 5px; margin: 8px 0 10px; }
+    .site-switch-row label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .site-switch-row select { height: 36px; border: 1px solid #dce2ea; border-radius: 7px; background: #fff; color: var(--ink); padding: 0 9px; font-size: 13px; font-weight: 700; }
     .profile-menu { display:grid;gap:6px;margin:10px 0; }
     .profile-menu button { height:38px;border:1px solid #e3e7ed;border-radius:7px;background:#fff;color:var(--ink);display:flex;align-items:center;gap:8px;padding:0 9px;text-align:left; }
     .profile-menu button svg { width:16px;height:16px; }
@@ -342,6 +345,13 @@
 
   <div id="profilePopover" class="profile-popover">
     <h3>Agent workspace</h3>
+    <div id="siteSwitchRow" class="site-switch-row">
+      <label for="siteSelect">Site</label>
+      <select id="siteSelect" aria-label="Select site">
+        <option value="ParkTown_phase_1">Park Town</option>
+        <option value="MotherGarden_phase_1">Mother Garden</option>
+      </select>
+    </div>
     <div class="profile-menu">
       <button id="sheetsMenuBtn" type="button"><i data-lucide="table-2"></i><span>Sheets</span></button>
       <button id="clientsMenuBtn" type="button"><i data-lucide="users"></i><span>Clients</span></button>
@@ -490,6 +500,40 @@
       "AMENITY": { label: "Amenity", color: "#b9c1cb", fill: "#7b8798", className: "status-amenity", badge3d: "amenity" },
       "AMENITY/RESERVED": { label: "Amenity", color: "#b9c1cb", fill: "#7b8798", className: "status-amenity", badge3d: "amenity" }
     };
+
+    const SITES = {
+      ParkTown_phase_1: { label: "Park Town", short: "PT", subtitle: "3D layout" },
+      MotherGarden_phase_1: { label: "Mother Garden", short: "MG", subtitle: "3D layout" }
+    };
+
+    function getSiteMeta(phase) {
+      return SITES[phase] || {
+        label: phase || "Park Town",
+        short: String(phase || "PT").slice(0, 2).toUpperCase(),
+        subtitle: "3D layout"
+      };
+    }
+
+    function applySiteBranding(phase) {
+      const meta = getSiteMeta(phase);
+      document.title = `${meta.label} — 3D Layout Map`;
+      const mark = document.querySelector(".brand-mark");
+      const name = document.querySelector(".brand-copy strong");
+      const subtitle = document.querySelector(".brand-copy small");
+      if (mark) mark.textContent = meta.short;
+      if (name) name.textContent = meta.label;
+      if (subtitle) subtitle.textContent = meta.subtitle;
+      const siteSelect = document.getElementById("siteSelect");
+      if (siteSelect) {
+        if (![...siteSelect.options].some((opt) => opt.value === phase)) {
+          const opt = document.createElement("option");
+          opt.value = phase;
+          opt.textContent = meta.label;
+          siteSelect.appendChild(opt);
+        }
+        siteSelect.value = phase;
+      }
+    }
 
     const state = {
       agent: null,
@@ -1373,9 +1417,10 @@
 
       document.getElementById("btn-share-plot").onclick = async () => {
         const targetRec = rec || { plotNo, sqft, facing };
-        const text = `Park Town — Plot ${targetRec.plotNo}\n${formatNumber(targetRec.sqft)} sq.ft · Facing: ${facing || "—"}\nStatus: ${statusInfo.label}\n${location.href}`;
+        const siteLabel = getSiteMeta(state.activeProjectPhase).label;
+        const text = `${siteLabel} — Plot ${targetRec.plotNo}\n${formatNumber(targetRec.sqft)} sq.ft · Facing: ${facing || "—"}\nStatus: ${statusInfo.label}\n${location.href}`;
         try {
-          if (navigator.share) await navigator.share({ title: `Park Town Plot ${targetRec.plotNo}`, text, url: location.href });
+          if (navigator.share) await navigator.share({ title: `${siteLabel} Plot ${targetRec.plotNo}`, text, url: location.href });
           else { await navigator.clipboard.writeText(text); showToast("Plot details copied"); }
         } catch (error) { if (error.name !== "AbortError") showToast("Unable to share this plot"); }
       };
@@ -2005,6 +2050,7 @@
           const brandSubtitle = document.querySelector(".brand-copy small");
           if (brandName) brandName.textContent = data.client.display_name;
           if (brandSubtitle) brandSubtitle.textContent = `Shared by ${data.agent.name}`;
+          document.getElementById("siteSwitchRow")?.remove();
           document.querySelector(".profile-menu")?.remove();
           const profileHeading = document.querySelector(".profile-popover h3");
           if (profileHeading) profileHeading.textContent = data.client.display_name;
@@ -2175,7 +2221,11 @@
 
     // --- 3D MAP INIT ---
     async function init() {
+      applySiteBranding(state.activeProjectPhase || "ParkTown_phase_1");
       await configureWishlistMode();
+      if (!state.sharedClient && !state.wishlistClientId) {
+        applySiteBranding(state.activeProjectPhase || "ParkTown_phase_1");
+      }
       const phaseQuery = `project_phase=${encodeURIComponent(state.activeProjectPhase || "ParkTown_phase_1")}`;
       const layersResponse = await fetch(`/api/layers?${phaseQuery}`, { cache: "no-store" });
       if (!layersResponse.ok) throw new Error("Failed to load layout layer directory");
@@ -2185,16 +2235,18 @@
       const [surfaceResponse, navigationResponse, wallResponse, plotsResponse] = await Promise.all([
         fetch(urls.roads_surface || `/api/layers/roads_surface?${phaseQuery}`),
         fetch(urls.roads || `/api/layers/roads?${phaseQuery}`),
-        fetch(urls.compound_wall || `/api/layers/compound_wall?${phaseQuery}`),
+        urls.compound_wall ? fetch(urls.compound_wall) : Promise.resolve(null),
         fetch(urls.plots || `/api/layers/plots?${phaseQuery}`)
       ]);
-      if (!surfaceResponse.ok || !navigationResponse.ok || !wallResponse.ok || !plotsResponse.ok) {
+      if (!surfaceResponse.ok || !navigationResponse.ok || !plotsResponse.ok) {
         throw new Error("Failed to load layout geometry from storage");
       }
 
       state.roadSurfaceGeoJson = await surfaceResponse.json();
       state.navigationRoadsGeoJson = await navigationResponse.json();
-      state.compoundWallGeoJson = await wallResponse.json();
+      state.compoundWallGeoJson = wallResponse && wallResponse.ok
+        ? await wallResponse.json()
+        : { type: "FeatureCollection", features: [] };
       state.plotsGeoJson = await plotsResponse.json();
 
       window.NAV_ROADS_GEOJSON = state.navigationRoadsGeoJson;
@@ -2444,10 +2496,15 @@
     document.getElementById("exitNavBtn").addEventListener("click", exitNavigation);
 
     document.getElementById("shareViewBtn").addEventListener("click", async () => {
+      const siteLabel = getSiteMeta(state.activeProjectPhase).label;
       try {
-        if (navigator.share) await navigator.share({ title: "Park Town 3D Layout", url: location.href });
+        if (navigator.share) await navigator.share({ title: `${siteLabel} 3D Layout`, url: location.href });
         else { await navigator.clipboard.writeText(location.href); showToast("View link copied"); }
       } catch (error) { if (error.name !== "AbortError") showToast("Unable to share this view"); }
+    });
+
+    document.getElementById("siteSelect")?.addEventListener("change", (event) => {
+      location.href = `/?phase=${encodeURIComponent(event.target.value)}`;
     });
 
     document.getElementById("profileBtn").addEventListener("click", () => document.getElementById("profilePopover").classList.toggle("visible"));

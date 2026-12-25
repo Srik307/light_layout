@@ -60,7 +60,11 @@ def seed_layers(project_phase="ParkTown_phase_1", assets_dir=SEED_DIR, bucket=No
     )
     db.init_app(app)
 
-    selected_layers = layers or list(LAYER_FILES.keys())
+    selected_layers = layers or [
+        layer_name
+        for layer_name, filename in LAYER_FILES.items()
+        if layer_name != "compound_wall" or os.path.exists(os.path.join(assets_dir, filename))
+    ]
 
     with app.app_context():
         ensure_layout_layers_schema()
@@ -121,11 +125,17 @@ def seed_layers(project_phase="ParkTown_phase_1", assets_dir=SEED_DIR, bucket=No
 def main():
     parser = argparse.ArgumentParser(description="Upload GeoJSON layout layers to a Supabase Storage bucket.")
     parser.add_argument("--phase", default="ParkTown_phase_1", help="Target project_phase (default: ParkTown_phase_1)")
+    parser.add_argument("--dir", "--assets-dir", dest="assets_dir", default=SEED_DIR, help="Directory containing GeoJSON layer files (default: ../seed)")
     parser.add_argument("--bucket", default=None, help=f"Target Supabase Storage bucket (default: {DEFAULT_BUCKET})")
     parser.add_argument("--layers", nargs="+", default=None, help="Specific layers to upload (default: all)")
     args = parser.parse_args()
 
-    results = seed_layers(project_phase=args.phase, bucket=args.bucket, layers=args.layers)
+    results = seed_layers(
+        project_phase=args.phase,
+        assets_dir=os.path.abspath(args.assets_dir),
+        bucket=args.bucket,
+        layers=args.layers,
+    )
     for layer_name, action, feature_count, url in results:
         print(f"{args.phase} / {layer_name}: {action} ({feature_count} features) -> {url}")
 
