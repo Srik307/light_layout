@@ -37,10 +37,7 @@ def seed_layers(project_phase="ParkTown_phase_1", assets_dir=SEED_DIR, bucket=No
     """Upload layout GeoJSON files to Supabase Storage and save metadata rows."""
     load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
     load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
-    database_url = os.getenv(
-        "DATABASE_URL",
-        f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}",
-    )
+    database_url = (os.getenv("DATABASE_URL") or "").strip() or f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}"
     if database_url.startswith("postgres://"):
         database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
     elif database_url.startswith("postgresql://"):

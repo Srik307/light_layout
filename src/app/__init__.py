@@ -29,10 +29,7 @@ load_dotenv()
 def create_app(test_config=None):
     app = Flask(__name__)
 
-    database_url = os.getenv(
-        "DATABASE_URL",
-        f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}",
-    )
+    database_url = (os.getenv("DATABASE_URL") or "").strip() or f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}"
     if database_url.startswith("postgres://"):
         database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
     elif database_url.startswith("postgresql://"):
