@@ -90,7 +90,7 @@ def public_client_from_token(token):
     return client, None
 
 
-VALID_LAYER_NAMES = ("plots", "roads", "roads_surface")
+VALID_LAYER_NAMES = ("plots", "roads", "roads_surface", "compound_wall")
 _PLOTS_AREA_CACHE = {}
 
 

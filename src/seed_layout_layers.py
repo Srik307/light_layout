@@ -19,6 +19,7 @@ LAYER_FILES = {
     "plots": "plots.geojson",
     "roads": "roads.geojson",
     "roads_surface": "roads_surface.geojson",
+    "compound_wall": "compound_wall.geojson",
 }
 
 
@@ -32,25 +33,35 @@ def ensure_layout_layers_schema():
     db.create_all()
 
 
-def seed_layers(project_phase="ParkTown_phase_1", assets_dir=SEED_DIR, bucket=None):
-    """Upload plots, roads, and roads_surface GeoJSON files to Supabase Storage and save metadata rows."""
+def seed_layers(project_phase="ParkTown_phase_1", assets_dir=SEED_DIR, bucket=None, layers=None):
+    """Upload layout GeoJSON files to Supabase Storage and save metadata rows."""
     load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
-    database_url = os.getenv(
-        "DATABASE_URL",
-        f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}",
-    )
+    load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
+    database_url = (os.getenv("DATABASE_URL") or "").strip() or f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}"
     if database_url.startswith("postgres://"):
-        database_url = database_url.replace("postgres://", "postgresql://", 1)
+        database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+    elif database_url.startswith("postgresql://"):
+        database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
     target_bucket = bucket or os.getenv("SUPABASE_STORAGE_BUCKET") or DEFAULT_BUCKET
     ensure_public_bucket(target_bucket)
 
     app = Flask(__name__)
+    engine_options = {}
+    if ":6543" in database_url or "pooler." in database_url:
+        engine_options["connect_args"] = {"prepare_threshold": None}
     app.config.from_mapping(
         SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        SQLALCHEMY_ENGINE_OPTIONS=engine_options,
     )
     db.init_app(app)
+
+    selected_layers = layers or [
+        layer_name
+        for layer_name, filename in LAYER_FILES.items()
+        if layer_name != "compound_wall" or os.path.exists(os.path.join(assets_dir, filename))
+    ]
 
     with app.app_context():
         ensure_layout_layers_schema()
@@ -58,7 +69,10 @@ def seed_layers(project_phase="ParkTown_phase_1", assets_dir=SEED_DIR, bucket=No
         version = str(time.time_ns())
         results = []
 
-        for layer_name, filename in LAYER_FILES.items():
+        for layer_name in selected_layers:
+            if layer_name not in LAYER_FILES:
+                raise ValueError(f"Unknown layer '{layer_name}'. Valid: {list(LAYER_FILES.keys())}")
+            filename = LAYER_FILES[layer_name]
             file_path = os.path.join(assets_dir, filename)
             if not os.path.exists(file_path):
                 raise FileNotFoundError(f"Missing GeoJSON file: {file_path}")
@@ -108,10 +122,17 @@ def seed_layers(project_phase="ParkTown_phase_1", assets_dir=SEED_DIR, bucket=No
 def main():
     parser = argparse.ArgumentParser(description="Upload GeoJSON layout layers to a Supabase Storage bucket.")
     parser.add_argument("--phase", default="ParkTown_phase_1", help="Target project_phase (default: ParkTown_phase_1)")
+    parser.add_argument("--dir", "--assets-dir", dest="assets_dir", default=SEED_DIR, help="Directory containing GeoJSON layer files (default: ../seed)")
     parser.add_argument("--bucket", default=None, help=f"Target Supabase Storage bucket (default: {DEFAULT_BUCKET})")
+    parser.add_argument("--layers", nargs="+", default=None, help="Specific layers to upload (default: all)")
     args = parser.parse_args()
 
-    results = seed_layers(project_phase=args.phase, bucket=args.bucket)
+    results = seed_layers(
+        project_phase=args.phase,
+        assets_dir=os.path.abspath(args.assets_dir),
+        bucket=args.bucket,
+        layers=args.layers,
+    )
     for layer_name, action, feature_count, url in results:
         print(f"{args.phase} / {layer_name}: {action} ({feature_count} features) -> {url}")
 

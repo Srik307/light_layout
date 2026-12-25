@@ -1,7 +1,9 @@
-const CACHE_NAME = "park-town-pwa-v6";
+const CACHE_NAME = "park-town-pwa-v10";
 const APP_SHELL = [
   "/",
   "/preview.html",
+  "/2d",
+  "/preview-2d.html",
   "/team",
   "/team.html",
   "/team/sheets",

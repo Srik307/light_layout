@@ -1,8 +1,12 @@
 import json
+import mimetypes
 import os
 import re
 import secrets
 from datetime import timedelta
+
+mimetypes.add_type("model/gltf-binary", ".glb")
+mimetypes.add_type("application/geo+json", ".geojson")
 
 from dotenv import load_dotenv
 from flask import Flask, request, send_from_directory
@@ -13,21 +17,19 @@ from werkzeug.security import generate_password_hash
 
 from .models import db
 
-load_dotenv(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env")))
-load_dotenv()
-
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PUBLIC_DIR = os.path.join(PROJECT_ROOT, "public")
+
+load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
+load_dotenv(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env")))
+load_dotenv()
 
 
 
 def create_app(test_config=None):
     app = Flask(__name__)
 
-    database_url = os.getenv(
-        "DATABASE_URL",
-        f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}",
-    )
+    database_url = (os.getenv("DATABASE_URL") or "").strip() or f"sqlite:///{os.path.join(PROJECT_ROOT, 'parktown.db')}"
     if database_url.startswith("postgres://"):
         database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
     elif database_url.startswith("postgresql://"):
@@ -37,12 +39,14 @@ def create_app(test_config=None):
     is_vercel = bool(os.getenv("VERCEL"))
     if is_sqlite:
         engine_options = {"connect_args": {"timeout": 30}}
-    elif is_vercel:
-        engine_options = {"poolclass": NullPool, "pool_pre_ping": True}
-        if ":6543/" in database_url:
-            engine_options["connect_args"] = {"prepare_threshold": None}
     else:
-        engine_options = {"pool_pre_ping": True, "pool_recycle": 300}
+        engine_options = (
+            {"poolclass": NullPool, "pool_pre_ping": True}
+            if is_vercel
+            else {"pool_pre_ping": True, "pool_recycle": 300}
+        )
+        if ":6543" in database_url or "pooler." in database_url:
+            engine_options["connect_args"] = {"prepare_threshold": None}
 
     app.config.from_mapping(
         SECRET_KEY=os.getenv("SECRET_KEY", "development-only-key"),
@@ -77,8 +81,14 @@ def create_app(test_config=None):
     app.register_blueprint(api)
 
     @app.route("/")
+    @app.route("/preview")
     def agent_home():
         return send_from_directory(PUBLIC_DIR, "preview.html")
+
+    @app.route("/2d")
+    @app.route("/preview-2d")
+    def legacy_2d():
+        return send_from_directory(PUBLIC_DIR, "preview-2d.html")
 
     @app.route("/team")
     def team_page():
@@ -104,9 +114,17 @@ def create_app(test_config=None):
     def roads_surface_geojson_alias():
         return build_layer_response(request.args.get("phase", "ParkTown_phase_1"), "roads_surface")
 
+    @app.route("/compound_wall.geojson")
+    def compound_wall_geojson_alias():
+        return build_layer_response(request.args.get("phase", "ParkTown_phase_1"), "compound_wall")
+
     @app.route("/<path:filename>")
     def assets(filename):
-        return send_from_directory(PUBLIC_DIR, filename)
+        response = send_from_directory(PUBLIC_DIR, filename)
+        if filename.endswith(".glb"):
+            response.headers["Content-Type"] = "model/gltf-binary"
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
     run_startup_migrations = (not is_vercel) or os.getenv("RUN_STARTUP_MIGRATIONS") == "1"
     if run_startup_migrations:

@@ -5,13 +5,26 @@
       "includeFiles": "src/**/*.py"
     }
   },
+  "headers": [
+    {
+      "source": "/seed/(.*)\\.glb",
+      "headers": [
+        { "key": "Content-Type", "value": "model/gltf-binary" },
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.py" },
     { "source": "/plots.geojson", "destination": "/api/index.py" },
     { "source": "/roads.geojson", "destination": "/api/index.py" },
     { "source": "/roads_surface.geojson", "destination": "/api/index.py" },
+    { "source": "/compound_wall.geojson", "destination": "/api/index.py" },
     { "source": "/team", "destination": "/team.html" },
     { "source": "/team/sheets", "destination": "/data-sheets.html" },
+    { "source": "/2d", "destination": "/preview-2d.html" },
+    { "source": "/preview-2d", "destination": "/preview-2d.html" },
+    { "source": "/preview", "destination": "/preview.html" },
     { "source": "/p/:phase", "destination": "/preview.html" },
     { "source": "/", "destination": "/preview.html" }
   ]

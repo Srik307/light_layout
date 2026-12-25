@@ -78,7 +78,7 @@
   <header class="header">
     <div class="header-left">
       <button id="backBtn" class="back" type="button" aria-label="Back"><i data-lucide="arrow-left"></i></button>
-      <div class="title-row"><h1>Data Sheets</h1><span id="phaseLabel" class="phase">ParkTown_phase_1</span></div>
+      <div class="title-row"><h1>Data Sheets</h1><select id="siteSelect" aria-label="Select site" style="height:30px;border:1px solid #d5dce6;border-radius:15px;padding:0 10px;font-size:12px;font-weight:700;background:#edf3fa;color:#1766b5"><option value="ParkTown_phase_1">Park Town</option><option value="MotherGarden_phase_1">Mother Garden</option></select></div>
     </div>
     <button id="addSheetBtn" class="add-btn" type="button"><i data-lucide="plus"></i><span>Sheet</span></button>
   </header>
@@ -89,7 +89,19 @@
   <script>
     const params = new URLSearchParams(location.search);
     const projectPhase = params.get("phase") || "ParkTown_phase_1";
-    document.getElementById("phaseLabel").textContent = projectPhase;
+    const siteSelect = document.getElementById("siteSelect");
+    if (siteSelect) {
+      if (![...siteSelect.options].some(opt => opt.value === projectPhase)) {
+        const opt = document.createElement("option");
+        opt.value = projectPhase;
+        opt.textContent = projectPhase;
+        siteSelect.appendChild(opt);
+      }
+      siteSelect.value = projectPhase;
+      siteSelect.addEventListener("change", () => {
+        location.href = `/team/sheets?phase=${encodeURIComponent(siteSelect.value)}`;
+      });
+    }
 
     function escapeHtml(value) {
       return String(value ?? "").replace(/[&<>'"]/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]);

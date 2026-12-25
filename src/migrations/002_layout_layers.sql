@@ -3,7 +3,7 @@ drop table if exists layout_layers;
 create table if not exists layout_layers (
   id uuid primary key default gen_random_uuid(),
   project_phase text not null,
-  layer_name text not null check (layer_name in ('plots', 'roads', 'roads_surface')),
+  layer_name text not null check (layer_name in ('plots', 'roads', 'roads_surface', 'compound_wall')),
   storage_bucket text not null,
   storage_path text not null,
   public_url text not null,

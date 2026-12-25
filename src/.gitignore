@@ -3,3 +3,6 @@ __pycache__/
 *.py[cod]
 parktown.db
 .env
+.db
+.db-shm
+.db-wal
